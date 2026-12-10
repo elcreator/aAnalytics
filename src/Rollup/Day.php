@@ -8,6 +8,7 @@ use Elcreator\aAnalytics\Collect\Channel;
 use Elcreator\aAnalytics\Goals\Goals;
 use Elcreator\aAnalytics\Support\Documents;
 use Elcreator\aAnalytics\Support\Config;
+use Elcreator\aAnalytics\Support\WebVitals;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -35,11 +36,16 @@ use Illuminate\Support\Facades\DB;
  * a visitor hash, and no beacon row of that visitor within `bots.nojs_window` seconds either side
  * (decided only once the window is over, and only on a site-day that has beacons at all). Server
  * hits are counted as recorded, not scaled by `server_hits.sample`.
+ *
+ * Vitals: see {@see vitals()}; samples are counted as recorded (a sample of page loads).
  */
 final class Day
 {
     /** Rollup tables this class fills, by short name (`aa_<name>_daily`). */
-    public const TABLES = ['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals', 'bots', 'bot_pages'];
+    public const TABLES = ['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals', 'bots', 'bot_pages', 'vitals'];
+
+    /** `aa_vitals_daily.device` / `path` of the rows that pool every device / every page. */
+    public const ALL = '*';
 
     /** @var array<string, list<string>> dimension columns per rollup */
     public const DIMENSIONS = [
@@ -52,6 +58,7 @@ final class Day
         'goals' => ['goal'],
         'bots' => ['bot_kind', 'bot_name', 'bot_check'],
         'bot_pages' => ['doc_id', 'path'],
+        'vitals' => ['metric', 'device', 'doc_id', 'path'],
     ];
 
     /** @var array<string, list<string>> metric columns per rollup (every row carries all of them: one multi-row INSERT) */
@@ -65,6 +72,7 @@ final class Day
         'goals' => ['conversions', 'visitors', 'value_sum'],
         'bots' => ['hits', 'visitors'],
         'bot_pages' => ['hits', 'ai_hits'],
+        'vitals' => ['samples', 'p75', 'good', 'needs_improvement', 'poor', 'element', 'resource', 'bytes', 'width', 'natural_width'],
     ];
 
     public static function table(string $name): string
@@ -194,6 +202,7 @@ final class Day
         }
 
         $this->bots($acc, $siteKey, $day);
+        $acc['vitals'] = [];
 
         $rows = [];
 
@@ -211,7 +220,107 @@ final class Day
             }
         }
 
+        $rows[self::table('vitals')] = $this->vitals($siteKey, $day);
+
         return $rows;
+    }
+
+    /**
+     * Exact nearest-rank p75 rows (p75 does not add up, so every pooling the reports need over
+     * long ranges is its own row): per metric, device and page; per page over all devices; per
+     * device over the site; and the site over all devices. LCP rows of a page carry the page's
+     * most frequent LCP resource.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function vitals(string $siteKey, string $day): array
+    {
+        [$from, $to] = self::bounds($day);
+        $groups = [];
+
+        $samples = DB::table('aa_vitals')
+            ->select(['metric', 'device', 'doc_id', 'path', 'value', 'rating', 'attribution'])
+            ->where('site_key', $siteKey)
+            ->where('ts', '>=', $from)
+            ->where('ts', '<', $to)
+            ->orderBy('id')
+            ->cursor();
+
+        foreach ($samples as $sample) {
+            $metric = (string) $sample->metric;
+            $value = (float) $sample->value;
+            $rating = in_array((string) $sample->rating, [WebVitals::GOOD, WebVitals::NEEDS_IMPROVEMENT, WebVitals::POOR], true) ? (string) $sample->rating : WebVitals::rating($metric, $value);
+            $attribution = $metric === 'LCP' && $sample->attribution !== null ? json_decode((string) $sample->attribution, true) : null;
+            $device = (string) $sample->device;
+            $page = [(int) $sample->doc_id, (string) $sample->path];
+
+            foreach ([[$device, ...$page], [self::ALL, ...$page], [$device, 0, self::ALL], [self::ALL, 0, self::ALL]] as $dims) {
+                $key = self::dimHash([$metric, ...$dims]);
+                $groups[$key] ??= ['dims' => [$metric, ...$dims], 'values' => [], 'ratings' => [], 'resources' => []];
+                $groups[$key]['values'][] = $value;
+                $groups[$key]['ratings'][$rating] = ($groups[$key]['ratings'][$rating] ?? 0) + 1;
+
+                if (is_array($attribution) && $dims[2] !== self::ALL) {
+                    $groups[$key]['resources'][] = $attribution;
+                }
+            }
+        }
+
+        $rows = [];
+
+        foreach ($groups as $hash => $group) {
+            $rows[] = ['day' => $day, 'site_key' => $siteKey, 'dim_hash' => $hash]
+                + array_combine(self::DIMENSIONS['vitals'], $group['dims'])
+                + [
+                    'samples' => count($group['values']),
+                    'p75' => WebVitals::p75($group['values']),
+                    'good' => $group['ratings'][WebVitals::GOOD] ?? 0,
+                    'needs_improvement' => $group['ratings'][WebVitals::NEEDS_IMPROVEMENT] ?? 0,
+                    'poor' => $group['ratings'][WebVitals::POOR] ?? 0,
+                ]
+                + self::lcpResource($group['resources']);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The most frequent LCP element/resource of a page (ties: the first seen), with the largest
+     * transfer size and the median rendered and natural widths recorded for it.
+     *
+     * @param list<array<string, mixed>> $attributions
+     * @return array{element: string, resource: string, bytes: int, width: int, natural_width: int}
+     */
+    public static function lcpResource(array $attributions): array
+    {
+        $out = ['element' => '', 'resource' => '', 'bytes' => 0, 'width' => 0, 'natural_width' => 0];
+        $seen = [];
+
+        foreach ($attributions as $at) {
+            $key = (string) ($at['el'] ?? '') . "\0" . (string) ($at['url'] ?? '');
+            $seen[$key][] = $at;
+        }
+
+        if ($seen === []) {
+            return $out;
+        }
+
+        $best = array_reduce(array_keys($seen), static fn (?string $carry, string $key) => $carry === null || count($seen[$key]) > count($seen[$carry]) ? $key : $carry);
+        $list = $seen[$best];
+        $median = static function (string $field) use ($list): int {
+            $values = array_values(array_filter(array_map(static fn ($at) => (int) ($at[$field] ?? 0), $list)));
+            sort($values);
+
+            return $values === [] ? 0 : $values[intdiv(count($values) - 1, 2)];
+        };
+
+        return [
+            'element' => mb_substr((string) ($list[0]['el'] ?? ''), 0, 16, 'UTF-8'),
+            'resource' => mb_substr((string) ($list[0]['url'] ?? ''), 0, 200, 'UTF-8'),
+            'bytes' => max(array_map(static fn ($at) => (int) ($at['bytes'] ?? 0), $list)),
+            'width' => $median('w'),
+            'natural_width' => $median('nw'),
+        ];
     }
 
     /**

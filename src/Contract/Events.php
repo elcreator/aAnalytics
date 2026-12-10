@@ -76,13 +76,13 @@ final class Events
     }
 
     /**
-     * The collector and the script must skip the edge cache and the WAF.
+     * The collector and the scripts must skip the edge cache and the WAF.
      *
      * @return array{paths: list<string>, cookies: list<string>, query_params: list<string>}
      */
     public static function collectBypass(mixed ...$args): array
     {
-        return ['paths' => array_values(array_unique([Config::collectorPath(), Config::scriptPath()])), 'cookies' => [], 'query_params' => []];
+        return ['paths' => array_values(array_unique([Config::collectorPath(), Config::scriptPath(), Config::vitalsScriptPath()])), 'cookies' => [], 'query_params' => []];
     }
 
     /** `{host, urls|all, reason, at}` -> an `aa_annotations` row of kind `purge`. */

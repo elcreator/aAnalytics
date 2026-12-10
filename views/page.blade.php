@@ -5,7 +5,7 @@
 
     View data: $t (translator closure), $baseUrl, $csrfToken, $o (Overview::build(), null on the doctor tab or
     without tables), $c (content tab data, else null), $g (goals tab data, else null), $b (bots tab data, else null),
-    $s (Reports\Security::build() on the security tab, else null), $securityActions, $securityFilters, $goalTypes, $sites,
+    $v (Reports\Vitals::build() on the vitals tab, else null), $vitalsChart (SVG markup), $s (Reports\Security::build() on the security tab, else null), $securityActions, $securityFilters, $goalTypes, $sites,
     $presets, $canManage, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
 --}}
 @php
@@ -105,6 +105,7 @@
             <a href="{{ $link([]) }}" class="{{ $tab === 'overview' ? 'on' : '' }}">{{ $t('tab_overview') }}</a>
             <a href="{{ $link(['tab' => 'content']) }}" class="{{ $tab === 'content' ? 'on' : '' }}">{{ $t('tab_content') }}</a>
             <a href="{{ $link(['tab' => 'goals']) }}" class="{{ $tab === 'goals' ? 'on' : '' }}">{{ $t('tab_goals') }}</a>
+            <a href="{{ $link(['tab' => 'vitals']) }}" class="{{ $tab === 'vitals' ? 'on' : '' }}">{{ $t('tab_vitals') }}</a>
             <a href="{{ $link(['tab' => 'bots']) }}" class="{{ $tab === 'bots' ? 'on' : '' }}">{{ $t('tab_bots') }}</a>
             <a href="{{ $link(['tab' => 'security']) }}" class="{{ $tab === 'security' ? 'on' : '' }}">{{ $t('tab_security') }}</a>
             @if($canManage)
@@ -231,13 +232,19 @@
     <form class="aa-bar" method="get" action="{{ $baseUrl }}/">
         <div class="aa-presets">
             @foreach($presets as $preset)
-                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['tab' => in_array($tab, ['content', 'goals', 'bots'], true) ? $tab : null, 'period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null, 'group' => $c['group'] ?? null, 'tv' => $c['tv'] ?? null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
+                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['tab' => in_array($tab, ['content', 'goals', 'vitals', 'bots'], true) ? $tab : null, 'period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null, 'group' => $c['group'] ?? $v['group'] ?? null, 'tv' => $c['tv'] ?? null, 'metric' => $v['metric'] ?? null, 'device' => $v['device'] ?? null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
             @endforeach
         </div>
         <span class="aa-row">
             <input type="hidden" name="period" value="custom">
             @if($g !== null)<input type="hidden" name="tab" value="goals">@endif
             @if($b !== null)<input type="hidden" name="tab" value="bots">@endif
+            @if($v !== null)
+                <input type="hidden" name="tab" value="vitals">
+                @foreach(['metric' => $v['metric'], 'device' => $v['device'], 'group' => $v['group']] as $name => $value)
+                    @if($value !== '')<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endif
+                @endforeach
+            @endif
             @if($c !== null)
                 <input type="hidden" name="tab" value="content">
                 <input type="hidden" name="group" value="{{ $c['group'] }}">
@@ -258,7 +265,104 @@
         <span class="aa-muted">{{ $t('compared_with', ['from' => $o['previous']['from'], 'to' => $o['previous']['to']]) }}</span>
     </form>
 
-@if($b !== null)
+@if($v !== null)
+    @php
+        $vLink = static fn (array $params): string => $link($params + ['tab' => 'vitals', 'metric' => $v['metric'], 'device' => $v['device'], 'group' => $v['group']]);
+        $vFmt = [\Elcreator\aAnalytics\Reports\Vitals::class, 'format'];
+        $vClass = static fn (string $rating): string => match ($rating) { 'good' => 'ok', 'needs-improvement' => 'warn', 'poor' => 'fail', default => 'info' };
+        $bytes = static fn (int $b): string => $b >= 1048576 ? number_format($b / 1048576, 1) . ' MB' : ($b > 0 ? number_format($b / 1024, 0) . ' KB' : '–');
+        $vPage = static fn (array $row): string => $row['path'] !== '' ? $row['path'] : '#' . $row['doc_id'];
+    @endphp
+    <section class="aa-kpis" id="aa-vitals">
+        @foreach($v['summary'] as $metric => $m)
+            <a class="aa-card aa-kpi" href="{{ $vLink(['metric' => $metric]) }}#aa-vitals" style="text-decoration:none;color:inherit{{ $metric === $v['metric'] ? ';outline:2px solid currentColor' : '' }}">
+                <div class="l">{{ $metric }} · p75</div>
+                <div class="v">{{ $vFmt($metric, $m['p75']) }}</div>
+                <div class="aa-muted">@if($m['samples'] > 0)<span class="aa-status {{ $vClass($m['rating']) }}">{{ $t('vitals_rating_' . str_replace('-', '_', $m['rating'])) }}</span> {{ $t('vitals_samples', ['n' => $num($m['samples']), 'good' => $m['good']]) }}@else{{ $t('no_data') }}@endif</div>
+            </a>
+        @endforeach
+    </section>
+    <p class="aa-muted">
+        {{ $t('vitals_device') }}:
+        <a href="{{ $vLink(['device' => null]) }}" class="{{ $v['device'] === '' ? 'on' : '' }}">{{ $t('vitals_all_devices') }}</a>
+        @foreach(\Elcreator\aAnalytics\Reports\Vitals::DEVICES as $device)
+            · <a href="{{ $vLink(['device' => $device]) }}">{{ $v['device'] === $device ? '[' . $device . ']' : $device }}</a>
+        @endforeach
+        @if($v['clamped']) · {{ $t('vitals_clamped', ['from' => $v['from']]) }}@endif
+    </p>
+    <section class="aa-card">
+        {!! $vitalsChart !!}
+    </section>
+    <div class="aa-tables">
+        <section class="aa-card" style="grid-column:1/-1" id="aa-vitals-groups">
+            <h2>{{ $t('vitals_by', ['metric' => $v['metric']]) }}</h2>
+            <p class="aa-presets">
+                @foreach(\Elcreator\aAnalytics\Reports\Vitals::GROUPS as $group)
+                    <a href="{{ $vLink(['group' => $group]) }}#aa-vitals-groups" class="{{ $v['group'] === $group ? 'on' : '' }}">{{ $t('vitals_group_' . $group) }}</a>
+                @endforeach
+            </p>
+            <table>
+                <thead><tr><th>{{ $t('vitals_group_' . $v['group']) }}</th><th class="n">p75</th><th class="n">{{ $t('vitals_col_samples') }}</th></tr></thead>
+                <tbody>
+                @forelse($v['groups'] as $row)
+                    <tr><td class="p">{{ $row['label'] !== '' ? $row['label'] : '–' }}@if($v['group'] === 'document' && ctype_digit($row['key'])) <span class="aa-muted">#{{ $row['key'] }}</span>@endif</td><td class="n"><span class="aa-status {{ $vClass($row['rating']) }}">{{ $vFmt($v['metric'], $row['p75']) }}</span></td><td class="n">{{ $num($row['samples']) }}</td></tr>
+                @empty
+                    <tr><td colspan="3" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card" style="grid-column:1/-1" id="aa-vitals-worst">
+            <h2>{{ $t('vitals_worst', ['metric' => $v['metric']]) }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('col_page') }}</th><th class="n">p75</th><th class="n">{{ $t('vitals_col_samples') }}</th><th>{{ $v['metric'] === 'INP' ? $t('vitals_col_inp') : $t('vitals_col_lcp') }}</th></tr></thead>
+                <tbody>
+                @forelse($v['worst'] as $row)
+                    <tr>
+                        <td class="p">{{ $vPage($row) }}</td>
+                        <td class="n"><span class="aa-status {{ $vClass($row['rating']) }}">{{ $vFmt($v['metric'], $row['p75']) }}</span></td>
+                        <td class="n">{{ $num($row['samples']) }}</td>
+                        @if($v['metric'] === 'INP')
+                        <td class="p">{{ $row['inp'] !== '' ? $row['inp'] : '–' }}</td>
+                        @else
+                        <td class="p">@if($row['lcp']['element'] !== ''){{ $t('vitals_element_' . $row['lcp']['element']) }}@if($row['lcp']['resource'] !== '') · {{ $row['lcp']['resource'] }}@endif @if($row['lcp']['bytes'] > 0) · {{ $bytes($row['lcp']['bytes']) }}@endif @if($row['lcp']['width'] > 0) · {{ $t('vitals_shown_at', ['w' => $row['lcp']['width']]) }}@endif @else–@endif</td>
+                        @endif
+                    </tr>
+                @empty
+                    <tr><td colspan="4" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card" style="grid-column:1/-1" id="aa-vitals-images">
+            <h2>{{ $t('vitals_images') }}</h2>
+            <p class="aa-muted">{{ $t('vitals_images_hint') }}</p>
+            <table>
+                <thead><tr><th>{{ $t('vitals_col_resource') }}</th><th class="n">{{ $t('vitals_col_slow') }}</th><th class="n">LCP p75</th><th class="n">{{ $t('vitals_col_pages') }}</th><th class="n">{{ $t('vitals_col_size') }}</th><th>{{ $t('vitals_col_action') }}</th></tr></thead>
+                <tbody>
+                @forelse($v['images'] as $row)
+                    <tr>
+                        <td class="p">{{ $row['url'] }}</td>
+                        <td class="n">{{ $num($row['slow']) }} / {{ $num($row['samples']) }}</td>
+                        <td class="n">{{ $vFmt('LCP', $row['p75']) }}</td>
+                        <td class="n">{{ $num($row['pages']) }}</td>
+                        <td class="n">{{ $bytes($row['bytes']) }}@if($row['width'] > 0) · {{ $t('vitals_shown_at', ['w' => $row['width']]) }}@endif @if($row['natural_width'] > 0) <span class="aa-muted">({{ $row['natural_width'] }} px)</span>@endif</td>
+                        <td>
+                            @forelse($row['actions'] as $action)
+                                <a href="{{ $action['url'] }}" target="main">{{ $t('vitals_action_' . $action['kind']) }}@if($action['width'] > 0) {{ $t('vitals_action_width', ['w' => $action['width']]) }}@endif</a>@if(!$loop->last) · @endif
+                            @empty
+                                <span class="aa-muted">{{ $t('vitals_action_none') }}</span>
+                            @endforelse
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="6" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+    </div>
+@elseif($b !== null)
     @php $botName = static fn (array $row): string => $row['bot_name'] !== '' ? $row['bot_name'] : $t('bot_unnamed'); @endphp
     <section class="aa-kpis">
         <div class="aa-card aa-kpi"><div class="l">{{ $t('bots_hits') }}</div><div class="v">{{ $num($b['hits']) }}</div><div class="aa-muted">{{ $t('bots_hits_hint') }}</div></div>

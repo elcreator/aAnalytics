@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * `aa:prune`: deletes raw rows past their retention, always at a whole-day boundary.
  *
- * - aa_hits, aa_events, aa_vitals: `retention.raw_days`. Hits and events are never pruned past
+ * - aa_hits, aa_events, aa_vitals: `retention.raw_days`. None of them is ever pruned past
  *   the day of the last rollup pass, so nothing is deleted before it was rolled up (and no
  *   half-pruned day is ever recomputed into a wrong rollup; see {@see Runner::floor()}).
  * - aa_signals, aa_actor_evidence and aa_bot_checks (raw IPs, evidence about them):
@@ -44,7 +44,7 @@ final class Pruner
         $plan = [
             'aa_hits' => [$rolledCutoff, 'id'],
             'aa_events' => [$rolledCutoff, 'id'],
-            'aa_vitals' => [$raw, 'id'],
+            'aa_vitals' => [$rolledCutoff, 'id'],
             'aa_signals' => [$security, 'id'],
             'aa_actor_evidence' => [$security, 'id'],
             'aa_bot_checks' => [$security, 'actor_key'],

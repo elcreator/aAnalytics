@@ -98,6 +98,31 @@ final class Config
         return (bool) static::get('beacon.spa', false);
     }
 
+    /** The vitals module is loaded (by e.js, on a sample of page loads) and its beacons accepted. */
+    public static function vitalsEnabled(): bool
+    {
+        return (bool) static::get('vitals.enable', true);
+    }
+
+    /** Share of page loads that load the vitals module, clamped to 0..1. */
+    public static function vitalsSample(): float
+    {
+        $value = static::get('vitals.sample', 0.25);
+
+        return is_numeric($value) ? max(0.0, min(1.0, (float) $value)) : 0.25;
+    }
+
+    public static function vitalsScriptPath(): string
+    {
+        return static::path((string) static::get('vitals.script_path', '/assets/v.js'), '/assets/v.js');
+    }
+
+    /** Fewest samples a page or resource needs before the vitals reports rank it. */
+    public static function vitalsMinSamples(): int
+    {
+        return max(1, (int) static::get('vitals.min_samples', 5));
+    }
+
     public static function serverHitsEnabled(): bool
     {
         return (bool) static::get('server_hits.enable', true);

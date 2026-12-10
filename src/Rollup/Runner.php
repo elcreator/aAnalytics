@@ -23,7 +23,7 @@ final class Runner
     public const STATE = 'aa_rollup_state';
 
     /** Raw table => watermark name. */
-    public const SOURCES = ['aa_hits' => 'hits', 'aa_events' => 'events'];
+    public const SOURCES = ['aa_hits' => 'hits', 'aa_events' => 'events', 'aa_vitals' => 'vitals'];
 
     public function __construct(private readonly Day $day = new Day())
     {

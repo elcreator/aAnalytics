@@ -135,6 +135,14 @@
   if (d.prerendering) d.addEventListener('prerenderingchange', pv, { once: true });
   else pv();
 
+  // Web vitals (v.js) on a sampled share of page loads, once the browser is idle.
+  var V = s.getAttribute('data-v');
+  if (V && Math.random() < s.getAttribute('data-vs')) (w.requestIdleCallback || setTimeout)(function () {
+    var x = d.createElement('script');
+    x.src = V;
+    d.head.appendChild(x);
+  });
+
   // aa('event', name, props, value); replays the stub's queue.
   var q = (w.aa && w.aa.q) || [];
   w.aa = function (c, n, p, v) {

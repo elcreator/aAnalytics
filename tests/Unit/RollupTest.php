@@ -152,7 +152,7 @@ it('is idempotent: a second pass changes no rollup row', function () {
 
     expect(aanalyticsRollupSnapshot())->toBe($first)
         ->and(Capsule::table('aa_rollup_state')->pluck('last_id', 'name')->map(fn ($id) => (int) $id)->all())
-        ->toEqual(['hits' => (int) Capsule::table('aa_hits')->max('id'), 'events' => (int) Capsule::table('aa_events')->max('id')]);
+        ->toEqual(['hits' => (int) Capsule::table('aa_hits')->max('id'), 'events' => (int) Capsule::table('aa_events')->max('id'), 'vitals' => 0]);
 });
 
 it('folds new rows in incrementally and picks up engagement on rows already rolled up', function () {

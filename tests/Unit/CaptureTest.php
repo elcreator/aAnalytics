@@ -58,11 +58,11 @@ function aanalyticsResponds(int|false $status): void
 it('renders one tag with the doc id, the collector path and a cache-busting version', function () {
     $dl = implode(' ', Config::DOWNLOAD_EXTENSIONS);
 
-    expect(Beacon::tag(42))->toBe('<script defer src="/assets/e.js?v=' . Beacon::version() . '" data-e="/_e" data-d="42" data-dl="' . $dl . '"></script>');
+    expect(Beacon::tag(42))->toBe('<script defer src="/assets/e.js?v=' . Beacon::version() . '" data-e="/_e" data-d="42" data-dl="' . $dl . '" data-v="/assets/v.js?v=' . Beacon::version(Beacon::vitalsFile()) . '" data-vs="0.25"></script>');
 
     $this->app['config']->set(Config::KEY . '.events', ['downloads' => ['.PDF', 'bad ext', 'zip'], 'auto' => false]);
 
-    expect(Beacon::tag(42))->toBe('<script defer src="/assets/e.js?v=' . Beacon::version() . '" data-e="/_e" data-d="42" data-dl="pdf zip" data-na="1"></script>');
+    expect(Beacon::tag(42))->toBe('<script defer src="/assets/e.js?v=' . Beacon::version() . '" data-e="/_e" data-d="42" data-dl="pdf zip" data-na="1" data-v="/assets/v.js?v=' . Beacon::version(Beacon::vitalsFile()) . '" data-vs="0.25"></script>');
 
     $this->app['config']->set(Config::KEY . '.events', ['downloads' => []]);
 
@@ -73,7 +73,17 @@ it('renders one tag with the doc id, the collector path and a cache-busting vers
 
     expect(Beacon::tag(1))->toContain('src="/sub/assets/e.js?v=')
         ->and(Beacon::tag(1))->toContain('data-e="/sub/_e"')
-        ->and(Beacon::tag(1))->toContain('data-spa="1"');
+        ->and(Beacon::tag(1))->toContain('data-spa="1"')
+        ->and(Beacon::tag(1))->toContain('data-v="/sub/assets/v.js?v=');
+
+    $this->app['config']->set(Config::KEY . '.vitals.sample', 0.1);
+    expect(Beacon::tag(1))->toContain('data-vs="0.1"');
+
+    $this->app['config']->set(Config::KEY . '.vitals.sample', 0);
+    expect(Beacon::tag(1))->not->toContain('data-v');
+
+    $this->app['config']->set(Config::KEY . '.vitals', ['enable' => false, 'sample' => 1]);
+    expect(Beacon::tag(1))->not->toContain('data-v');
 });
 
 it('injects the tag once, before the last </body>', function () {
@@ -230,8 +240,8 @@ it('gives aLatteX the {aaBeacon} tag and function', function () {
 
 // --- the script ---
 
-it('keeps e.js within 2 KB gzipped', function () {
-    $source = file_get_contents(Beacon::file());
+it('keeps e.js within 2 KB gzipped as served', function () {
+    $source = Beacon::source(Beacon::file());
 
     expect(strlen(gzencode($source, 9)))->toBeLessThanOrEqual(2048);
 });
@@ -299,7 +309,7 @@ it('serves e.js on a bare GET route with long caching for the current version an
     $cached = $get('http://example.com/assets/e.js', ['HTTP_IF_NONE_MATCH' => $etag]);
 
     expect($current->getStatusCode())->toBe(200)
-        ->and($current->getContent())->toBe(file_get_contents(Beacon::file()))
+        ->and($current->getContent())->toBe(Beacon::source(Beacon::file()))
         ->and($current->headers->get('Content-Type'))->toContain('application/javascript')
         ->and($current->headers->get('Cache-Control'))->toContain('max-age=31536000')
         ->and($current->headers->get('Cache-Control'))->toContain('public')

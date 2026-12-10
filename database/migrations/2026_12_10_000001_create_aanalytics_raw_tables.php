@@ -75,6 +75,7 @@ return new class extends Migration {
             $table->json('attribution')->nullable();
 
             $table->index(['metric', 'ts'], "{$p}_metric_ts");
+            $table->index(['doc_id', 'ts'], "{$p}_doc_ts");
         });
 
         $this->create('aa_signals', function (Blueprint $table, string $p) {

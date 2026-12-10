@@ -20,11 +20,14 @@ database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 
                              aa_*_daily rollups (incl. aa_totals_daily, aa_bot_pages_daily), 000004 permissions
 lang/en/global.php           the only locale; edited by hand
 views/                       page.blade.php (the manager page: server-rendered, no JS, evo-ui theme when present;
-                             tabs overview, content, goals, bots, security, doctor), document.blade.php (document form tab), denied.blade.php
+                             tabs overview, content, goals, vitals, bots, security, doctor), document.blade.php (document form tab), denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 resources/bots.php           bundled known-bot list [name, class, regex, verify domains] (MIT, own work; Classify\Bots)
 resources/security.php       bundled probe paths, payload regexes and spam referrers (own work; Security\Patterns)
-resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 2048 bytes gzip -9 (test)
+resources/js/e.js            the beacon, hand-written, no build step; served by the CMS as `Beacon::source()` (indentation
+                             and whole-line `//` comments dropped); <= 2048 bytes gzip -9 as served (test)
+resources/js/v.js            the vitals module (LCP, INP, CLS, FCP, TTFB + attribution) e.js loads when idle on a
+                             `data-vs` share of loads; <= 1250 bytes gzip -9 as served (test)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + `aanalytics.signals`. boot(): migrations,
                              lang, views, contract + conversion listeners (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
                              Blade directive, Latte extension
@@ -43,8 +46,9 @@ src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), P
                              the responders), DigestCommand (aa:digest, 07:15), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
-src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
-src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /bots.json,
+src/Http/ScriptController    GET script_path (`/assets/e.js`) and vitals.script_path (`/assets/v.js`), bare routes; ETag
+                             per file, a year with the current `?v=`, else 1 h
+src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /vitals.json, /bots.json,
                              /security.json, /security.csv, /doctor; POST /annotations, /annotations/{id}/delete, /goals,
                              /goals/{id}/delete, /security/action
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
@@ -61,7 +65,8 @@ src/Reports/Query            read side: ranges from the rollups, live() = raw hi
 src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
                              Annotations (aa_annotations, kind `note`), Content (by document/parent/template/TV, tree),
                              DocumentStats (the document tab's data), BotTraffic (the Bots tab, edgeStats()), Security
-                             (the Security tab: feed, actors, timeline, CSV)
+                             (the Security tab: feed, actors, timeline, CSV), Vitals (the Vitals tab: raw-pooled p75,
+                             rollup trend, worst pages, images slowing pages + cfImage / aIMage actions)
 src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
 src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
                              -> dirty days -> replace), RollupJob (`rollup`)
@@ -76,7 +81,8 @@ src/Security/                Sensors (inline, in the flush: probe_path, not_foun
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
 src/Support/                 Config, Lang, Permissions, Manager (evo-ui detection, escape(), moduleUrl()), Documents
                              (titles, parents, templates, TV values, tree; read-only); privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
-                             (+ SessionStore, DbSessionStore), Privacy (DNT/GPC), Redactor
+                             (+ SessionStore, DbSessionStore), Privacy (DNT/GPC), Redactor; WebVitals (thresholds,
+                             nearest-rank p75, attribution whitelist)
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
 
@@ -105,13 +111,25 @@ Planned directories (`Mcp`, `Gateway`) are created by the card that first puts c
   for a body that is valid JSON.
 - **e.js** must keep to the wire format; every item gets a fresh `id` (engagement carries `pid`). Click-id values are
   replaced by `1` client-side. DNT/GPC go as flags; the policy is the server's. Size budget (2 KB gzip) is tested:
-  trim before adding features. `aa('event', name, props, value)` replaces the inline stub's `window.aa` and replays
+  trim before adding features (it holds only the vitals loader; vitals code goes to v.js). `aa('event', name, props, value)` replaces the inline stub's `window.aa` and replays
   `aa.q`; the stub is `Beacon::STUB`, which the injector puts before the first `</head>` (`beacon.stub`), for managers
   too (never stripped: page scripts calling `aa()` must not throw); `Beacon::tag()` does not include it. Automatic events
   (one delegated capture-phase click and submit listener): `download` (extensions from the tag's `data-dl`, which
   `Beacon::tag()` fills from `events.downloads`), `outbound`, `mailto`, `tel`, `form` (`data-aa-form`); `data-na`
   turns all but downloads off. The server repeats the privacy cut (`Collector::eventProps`): link URLs lose query and
   fragment, `mailto`/`tel` lose all props. The JS is only checked with a node fake-DOM smoke (not in the suite).
+- **Web vitals**: `Beacon::tag()` adds `data-v` (v.js URL + its own `?v=`) and `data-vs` (`vitals.sample`, default
+  0.25) unless vitals are off or the sample is 0; e.js samples in the browser (pages may be cached) and loads v.js via
+  `requestIdleCallback`. v.js finds `script[data-e]` for collector and doc id, observes with `buffered: true`, and
+  sends one array (each item its own `id`, `dnt`, `gpc`; path only, no query) once, on the first hidden/pagehide. INP is
+  the slowest interaction (no p98 for pages with 50+ interactions); CLS the largest 1 s/5 s session window. The server
+  ignores `rt` (`WebVitals::rating()`) and keeps only `WebVitals::attribution()` keys (LCP `el url bytes w h nw`, the
+  URL without query; INP `sel ev`). Vitals of bots and with `vitals.enable` off are dropped.
+- **p75 is not additive.** `aa_vitals_daily` holds exact nearest-rank rows per (metric, device, doc, path) plus pooled
+  rows: device `*` (all devices) and path `*` / doc 0 (whole site); LCP page rows carry the page's most frequent LCP
+  resource (`Day::lcpResource()`). Never average p75 rows. The tab pools raw `aa_vitals` for anything over a period
+  (so at most raw_days back, `clamped` in the data) and uses rollup rows only for the daily trend. `aa_vitals` has a
+  rollup watermark (`vitals`) and is pruned no further than the last pass, like hits and events.
 - **Server hits and 404s** (`ServerCapture`): the events only note the request and schedule one deferred `finish()`,
   which reads `http_response_code()` (seam: `ServerCapture::$status`) and writes at most one row: a 404 seen via
   `OnPageNotFound` (never sampled, `doc_id` 0), else the noted document hit with its final status. A router's 200/301
