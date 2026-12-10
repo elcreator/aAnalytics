@@ -147,7 +147,8 @@ class Signals
      */
     public function pageStats(array $docIdsOrUrls, \DateTimeInterface $from, \DateTimeInterface $to): array
     {
-        $metrics = Day::METRICS['pages'];
+        // Pinned by contract v1: new rollup columns (exits, scroll) are not added here.
+        $metrics = ['views', 'visitors', 'entries', 'bounces', 'engaged_ms'];
         $zero = array_fill_keys($metrics, 0);
         $ids = [];
         $paths = [];

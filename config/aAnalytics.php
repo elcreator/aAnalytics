@@ -51,6 +51,32 @@ return [
         'database' => '',
     ],
 
+    // Traffic channels (Collect\Channel): direct, organic, paid, social, email, referral, internal.
+    // Each list may be overridden on its own; a list left out keeps these defaults. Hosts with a
+    // trailing dot match any TLD (google. = google.com, google.co.uk); others match with subdomains.
+    'channels' => [
+        'click_ids' => ['gclid', 'gbraid', 'wbraid', 'dclid', 'msclkid', 'yclid', 'ttclid', 'twclid', 'li_fat_id'],
+        'paid_mediums' => ['cpc', 'ppc', 'paid', 'paidsearch', 'paid_search', 'paid-search', 'paid_social', 'paidsocial', 'display', 'cpm', 'cpv', 'banner', 'retargeting'],
+        'email_mediums' => ['email', 'e-mail', 'e_mail', 'newsletter', 'mail'],
+        'social_mediums' => ['social', 'social-network', 'social_network', 'social-media', 'sm'],
+        'organic_mediums' => ['organic'],
+        'referral_mediums' => ['referral', 'affiliate', 'partner'],
+        'search' => ['google.', 'bing.com', 'yandex.', 'ya.ru', 'duckduckgo.com', 'baidu.com', 'yahoo.', 'ecosia.org', 'search.brave.com', 'seznam.cz', 'naver.com', 'qwant.com', 'startpage.com', 'ask.com', 'aol.com', 'so.com', 'sogou.com', 'go.mail.ru', 'perplexity.ai'],
+        'social' => ['facebook.com', 'fb.com', 'fb.me', 'instagram.com', 't.co', 'twitter.com', 'x.com', 'linkedin.com', 'lnkd.in', 'reddit.com', 'pinterest.', 'tiktok.com', 'youtube.com', 'youtu.be', 'vk.com', 'ok.ru', 't.me', 'telegram.org', 'threads.net', 'bsky.app', 'mastodon.', 'quora.com', 'tumblr.com', 'discord.com', 'whatsapp.com'],
+        'email' => ['mail.google.com', 'com.google.android.gm', 'outlook.live.com', 'outlook.office.com', 'outlook.office365.com', 'mail.yahoo.com', 'mail.yandex.ru', 'mail.yandex.com', 'e.mail.ru', 'mail.proton.me', 'mail.aol.com', 'mail.zoho.com', 'webmail.'],
+        // Other hosts of the same site whose referrals count as internal (collector.hosts count too).
+        'internal' => [],
+    ],
+
+    'reports' => [
+        // A session is a bounce when it has at most this many pageviews and less engaged
+        // (visible) time than bounce_engaged_s in total; 0 seconds turns the time rule off.
+        'bounce_pageviews' => 1,
+        'bounce_engaged_s' => 10,
+        // TV whose values the content report offers first (by name); any TV can be picked there.
+        'tv' => '',
+    ],
+
     'retention' => [
         // Raw rows (aa_hits, aa_events, aa_vitals); rollups are kept indefinitely.
         'raw_days' => 60,

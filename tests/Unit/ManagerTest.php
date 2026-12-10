@@ -27,14 +27,6 @@ afterEach(function () {
     $_SESSION = [];
 });
 
-/** One rollup row; `$dims` are the rollup's dimension values in order. */
-function aanalyticsDaily(string $name, string $day, array $values, array $dims = [], string $site = 'default'): void
-{
-    $columns = Day::DIMENSIONS[$name];
-    Capsule::table(Day::table($name))->insert(['day' => $day, 'site_key' => $site, 'dim_hash' => Day::dimHash(array_values($dims))]
-        + ($columns === [] ? [] : array_combine($columns, array_values($dims))) + $values);
-}
-
 function aanalyticsSeedOverview(): void
 {
     aanalyticsDaily('totals', '2026-12-09', ['views' => 30, 'visitors' => 10, 'sessions' => 12, 'bounces' => 6, 'engaged_ms' => 600000]);
@@ -43,8 +35,8 @@ function aanalyticsSeedOverview(): void
     aanalyticsDaily('totals', '2026-12-01', ['views' => 25, 'visitors' => 9, 'sessions' => 10, 'bounces' => 5, 'engaged_ms' => 100000]);
     aanalyticsDaily('pages', '2026-12-10', ['views' => 15, 'visitors' => 6], [3, '/[[x]]<script>alert(1)</script>']);
     aanalyticsDaily('pages', '2026-12-10', ['views' => 5, 'visitors' => 2], [1, '/']);
-    aanalyticsDaily('sources', '2026-12-10', ['views' => 12, 'visitors' => 5, 'sessions' => 5], ['search', 'www.google.com', '', '', '']);
-    aanalyticsDaily('sources', '2026-12-10', ['views' => 8, 'visitors' => 3, 'sessions' => 3], ['search', 'www.google.com', 'news', 'email', 'dec']);
+    aanalyticsDaily('sources', '2026-12-10', ['views' => 12, 'visitors' => 5, 'sessions' => 5], ['organic', 'www.google.com', '', '', '']);
+    aanalyticsDaily('sources', '2026-12-10', ['views' => 8, 'visitors' => 3, 'sessions' => 3], ['organic', 'www.google.com', 'news', 'email', 'dec']);
     aanalyticsDaily('devices', '2026-12-10', ['views' => 20, 'visitors' => 8], ['mobile', 'Chrome', 'Android', 'sm']);
     aanalyticsDaily('geo', '2026-12-10', ['views' => 20, 'visitors' => 8], ['DE', 'de']);
 }
@@ -118,7 +110,7 @@ it('zero-fills the series, compares with the previous period and groups sources 
         ->and($overview['kpis']['sessions']['value'])->toBe(20)
         ->and($overview['kpis']['engagement_s']['value'])->toBe(42)
         ->and($overview['kpis']['bounce_rate']['value'])->toBe(40.0)
-        ->and($overview['sources'])->toBe([['channel' => 'search', 'ref_host' => 'www.google.com', 'views' => 20, 'visitors' => 8, 'sessions' => 8]])
+        ->and($overview['sources'])->toBe([['channel' => 'organic', 'ref_host' => 'www.google.com', 'views' => 20, 'visitors' => 8, 'sessions' => 8]])
         ->and($overview['devices'][0])->toBe(['device' => 'mobile', 'views' => 20, 'visitors' => 8])
         ->and($overview['countries'][0])->toBe(['country' => 'DE', 'views' => 20, 'visitors' => 8]);
 });

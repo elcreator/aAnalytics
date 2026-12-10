@@ -5,9 +5,12 @@ namespace Elcreator\aAnalytics\Http;
 use Elcreator\aAnalytics\Doctor\Doctor;
 use Elcreator\aAnalytics\Reports\Annotations;
 use Elcreator\aAnalytics\Reports\Chart;
+use Elcreator\aAnalytics\Reports\Content;
 use Elcreator\aAnalytics\Reports\Overview;
 use Elcreator\aAnalytics\Reports\Period;
 use Elcreator\aAnalytics\Reports\Query;
+use Elcreator\aAnalytics\Support\Config;
+use Elcreator\aAnalytics\Support\Documents;
 use Elcreator\aAnalytics\Support\Lang;
 use Elcreator\aAnalytics\Support\Manager;
 use Elcreator\aAnalytics\Support\Permissions;
@@ -36,15 +39,24 @@ final class ManagerController
         }
 
         $manage = self::may(Permissions::MANAGE);
-        $tab = $manage && $request->query('tab') === 'doctor' ? 'doctor' : 'overview';
+        $wanted = self::text($request, 'tab');
+        $tab = match (true) {
+            $manage && $wanted === 'doctor' => 'doctor',
+            $wanted === 'content' => 'content',
+            default => 'overview',
+        };
         $overview = null;
+        $content = null;
         $sites = [];
         $notice = self::notice($request);
 
-        if ($tab === 'overview') {
+        if ($tab !== 'doctor') {
             try {
                 $sites = Query::sites();
-                $overview = Overview::build(self::query($request), self::period($request));
+                $query = self::query($request);
+                $period = self::period($request);
+                $overview = Overview::build($query, $period);
+                $content = $tab === 'content' ? self::contentData($request, $query, $period) : null;
             } catch (\Throwable) {
                 // Missing tables (migrations not run): the doctor says why; a viewer gets a short note.
                 $notice = ['kind' => 'error', 'text' => Lang::get('not_set_up')];
@@ -57,6 +69,7 @@ final class ManagerController
             'baseUrl' => self::base($request),
             'csrfToken' => Csrf::token(),
             'o' => $overview,
+            'c' => $content,
             'sites' => $sites,
             'presets' => array_keys(Period::PRESETS),
             'canManage' => $manage,
@@ -72,6 +85,41 @@ final class ManagerController
             ),
             'evoTheme' => Manager::evoTheme(),
         ]);
+    }
+
+    /**
+     * The content tab, also as JSON: `group` = document | parent | template | tv (with `tv` =
+     * the TV name), `parent` = the tree level (0 = site root).
+     */
+    public function content(Request $request): JsonResponse
+    {
+        if (!self::may(Permissions::VIEW)) {
+            return self::fail('forbidden', 403);
+        }
+
+        $query = self::query($request);
+        $period = self::period($request);
+
+        return new JsonResponse(['ok' => true, 'site' => $query->siteKey(), 'period' => ['from' => $period->from, 'to' => $period->to]] + self::contentData($request, $query, $period));
+    }
+
+    /** @return array{group: string, tv: string, tvs: array<string, string>, rows: list<array>, tree: array} */
+    private static function contentData(Request $request, Query $query, Period $period): array
+    {
+        $group = self::text($request, 'group');
+        $group = in_array($group, Content::GROUPS, true) ? $group : 'document';
+        $tvs = Documents::tvs();
+        $tv = self::text($request, 'tv') ?? Config::reportTv();
+        $tv = isset($tvs[$tv]) ? $tv : '';
+        $parent = self::text($request, 'parent');
+
+        return [
+            'group' => $group,
+            'tv' => $tv,
+            'tvs' => $tvs,
+            'rows' => $group === 'tv' && $tv === '' ? [] : Content::grouped($query, $period, $group, $tv),
+            'tree' => Content::tree($query, $period, $parent !== null && ctype_digit($parent) ? (int) $parent : 0),
+        ];
     }
 
     public function overview(Request $request): JsonResponse
@@ -198,7 +246,7 @@ final class ManagerController
     {
         $path = rtrim($request->getBaseUrl() . $request->getPathInfo(), '/');
 
-        return (string) preg_replace('#/(?:annotations(?:/[^/]+/delete)?|overview\.json|doctor)$#', '', $path);
+        return (string) preg_replace('#/(?:annotations(?:/[^/]+/delete)?|overview\.json|content\.json|doctor)$#', '', $path);
     }
 
     private static function may(string $permission): bool

@@ -2,6 +2,8 @@
 
 namespace Elcreator\aAnalytics\Rollup;
 
+use Elcreator\aAnalytics\Collect\Channel;
+use Elcreator\aAnalytics\Support\Config;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -12,9 +14,12 @@ use Illuminate\Support\Facades\DB;
  * up, and a session's entry and bounce change as the session grows. Visitor hashes rotate
  * daily, so a day's distinct visitors summed over days is the right visitor total.
  *
- * Sessions, entries and bounces come from `aa_hits.session` (first pageview of a session is
- * its entry; a session with one pageview is a bounce). Pageviews without a session (DNT/GPC
- * aggregate mode) count as views only.
+ * Sessions, entries, exits and bounces come from `aa_hits.session`: the first pageview of a
+ * session is its entry, the last its exit; a bounce has at most `reports.bounce_pageviews`
+ * pageviews and less than `reports.bounce_engaged_s` engaged time. Sources get each session twice:
+ * `sessions` for the first touch (source of the first pageview) and `last_sessions` for the last
+ * touch (the last pageview that arrived from outside: not internal, not direct; else the first).
+ * Pageviews without a session (DNT/GPC aggregate mode) count as views only.
  */
 final class Day
 {
@@ -34,8 +39,8 @@ final class Day
     /** @var array<string, list<string>> metric columns per rollup (every row carries all of them: one multi-row INSERT) */
     public const METRICS = [
         'totals' => ['views', 'visitors', 'sessions', 'bounces', 'engaged_ms'],
-        'pages' => ['views', 'visitors', 'entries', 'bounces', 'engaged_ms'],
-        'sources' => ['views', 'visitors', 'sessions'],
+        'pages' => ['views', 'visitors', 'entries', 'exits', 'bounces', 'engaged_ms', 'scroll_25', 'scroll_50', 'scroll_75', 'scroll_100'],
+        'sources' => ['views', 'visitors', 'sessions', 'last_sessions'],
         'devices' => ['views', 'visitors'],
         'geo' => ['views', 'visitors'],
         'events' => ['count', 'visitors', 'value_sum'],
@@ -72,6 +77,8 @@ final class Day
     {
         $acc = array_fill_keys(self::TABLES, []);
         $sessions = [];
+        $bounceViews = Config::bouncePageviews();
+        $bounceMs = Config::bounceEngagedMs();
 
         foreach ($this->hits($siteKey, $day) as $hit) {
             $visitor = self::bytes($hit->visitor);
@@ -79,7 +86,8 @@ final class Day
             $engaged = (int) $hit->engaged_ms;
 
             $this->add($acc, 'totals', [], $visitor, ['views' => 1, 'engaged_ms' => $engaged]);
-            $this->add($acc, 'pages', [(int) $hit->doc_id, (string) $hit->path], $visitor, ['views' => 1, 'engaged_ms' => $engaged]);
+            $page = [(int) $hit->doc_id, (string) $hit->path];
+            $this->add($acc, 'pages', $page, $visitor, ['views' => 1, 'engaged_ms' => $engaged] + self::scroll((int) $hit->scroll_pct));
             $this->add($acc, 'devices', [(string) $hit->device, (string) $hit->browser, (string) $hit->os, (string) $hit->screen_class], $visitor, ['views' => 1]);
             $this->add($acc, 'geo', [(string) $hit->country, (string) $hit->lang], $visitor, ['views' => 1]);
 
@@ -91,20 +99,26 @@ final class Day
                 continue;
             }
 
-            // A session is attributed to the source of its first pageview.
+            // Pageviews are credited to the session's first touch.
             if (!isset($sessions[$session])) {
-                $sessions[$session] = ['page' => [(int) $hit->doc_id, (string) $hit->path], 'source' => $source, 'views' => 0];
+                $sessions[$session] = ['page' => $page, 'exit' => $page, 'source' => $source, 'last' => $source, 'views' => 0, 'engaged' => 0];
+            } elseif (!in_array((string) $hit->channel, [Channel::INTERNAL, Channel::DIRECT, ''], true)) {
+                $sessions[$session]['last'] = $source;
             }
 
             $sessions[$session]['views']++;
+            $sessions[$session]['engaged'] += $engaged;
+            $sessions[$session]['exit'] = $page;
             $this->add($acc, 'sources', $sessions[$session]['source'], $visitor, ['views' => 1]);
         }
 
         foreach ($sessions as $session) {
-            $bounce = $session['views'] === 1 ? 1 : 0;
+            $bounce = $session['views'] <= $bounceViews && ($bounceMs === 0 || $session['engaged'] < $bounceMs) ? 1 : 0;
             $this->add($acc, 'totals', [], null, ['sessions' => 1, 'bounces' => $bounce]);
             $this->add($acc, 'pages', $session['page'], null, ['entries' => 1, 'bounces' => $bounce]);
+            $this->add($acc, 'pages', $session['exit'], null, ['exits' => 1]);
             $this->add($acc, 'sources', $session['source'], null, ['sessions' => 1]);
+            $this->add($acc, 'sources', $session['last'], null, ['last_sessions' => 1]);
         }
 
         foreach ($this->events($siteKey, $day) as $event) {
@@ -155,12 +169,26 @@ final class Day
         }
     }
 
+    /** @return array<string, int> the cumulative scroll-depth counters one pageview adds */
+    public static function scroll(int $pct): array
+    {
+        $out = [];
+
+        foreach ([25, 50, 75, 100] as $depth) {
+            if ($pct >= $depth) {
+                $out['scroll_' . $depth] = 1;
+            }
+        }
+
+        return $out;
+    }
+
     private function hits(string $siteKey, string $day): iterable
     {
         [$from, $to] = self::bounds($day);
 
         $query = DB::table('aa_hits')
-            ->select(['id', 'doc_id', 'path', 'visitor', 'session', 'channel', 'ref_host', 'utm_source', 'utm_medium', 'utm_campaign', 'device', 'browser', 'os', 'screen_class', 'country', 'lang', 'engaged_ms'])
+            ->select(['id', 'doc_id', 'path', 'visitor', 'session', 'channel', 'ref_host', 'utm_source', 'utm_medium', 'utm_campaign', 'device', 'browser', 'os', 'screen_class', 'country', 'lang', 'engaged_ms', 'scroll_pct'])
             ->where('site_key', $siteKey)
             ->where('ts', '>=', $from)
             ->where('ts', '<', $to);

@@ -30,8 +30,13 @@ return new class extends Migration {
             $table->unsignedInteger('views')->default(0);
             $table->unsignedInteger('visitors')->default(0);
             $table->unsignedInteger('entries')->default(0);
+            $table->unsignedInteger('exits')->default(0);
             $table->unsignedInteger('bounces')->default(0);
             $table->unsignedBigInteger('engaged_ms')->default(0);
+            // Pageviews that scrolled at least 25/50/75/100 % of the page (cumulative).
+            foreach ([25, 50, 75, 100] as $depth) {
+                $table->unsignedInteger('scroll_' . $depth)->default(0);
+            }
         }, ['doc_id']);
 
         $this->create('sources', function (Blueprint $table) {
@@ -42,7 +47,9 @@ return new class extends Migration {
             $table->string('utm_campaign', 191)->default('');
             $table->unsignedInteger('views')->default(0);
             $table->unsignedInteger('visitors')->default(0);
+            // First touch (the session's first pageview) and last touch (its last external arrival).
             $table->unsignedInteger('sessions')->default(0);
+            $table->unsignedInteger('last_sessions')->default(0);
         }, ['channel']);
 
         $this->create('devices', function (Blueprint $table) {

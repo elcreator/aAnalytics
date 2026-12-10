@@ -4,7 +4,7 @@
     evo-ui; with evo-ui (3.6+) it takes evo-ui's assets and theme classes.
 
     View data: $t (translator closure), $baseUrl, $csrfToken, $o (Overview::build(), null on the doctor tab or
-    without tables), $sites,
+    without tables), $c (content tab data, else null), $sites,
     $presets, $canManage, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
 --}}
 @php
@@ -20,11 +20,14 @@
     $custom = $o !== null && $o['period']['preset'] === 'custom';
     $keep = $o === null ? [] : array_filter(['period' => $o['period']['preset'], 'from' => $custom ? $o['period']['from'] : null, 'to' => $custom ? $o['period']['to'] : null, 'site' => count($sites) > 1 ? $o['site'] : null]);
     $link = static fn (array $params): string => $baseUrl . '/?' . http_build_query(array_filter($params + $keep, static fn ($v) => $v !== null && $v !== ''));
-    $sourceName = static function (array $row) use ($t): string {
-        $channel = $row['channel'] !== '' ? $row['channel'] : $t('source_direct');
+    $channelName = [\Elcreator\aAnalytics\Collect\Channel::class, 'label'];
+    $sourceName = static function (array $row) use ($channelName): string {
+        $channel = $channelName($row['channel']);
 
         return $row['ref_host'] !== '' ? $channel . ' · ' . $row['ref_host'] : $channel;
     };
+    $pct = static fn ($part, $whole): string => $whole > 0 ? number_format(100 * $part / $whole, 0) . '%' : '–';
+    $pageName = static fn (array $row): string => $row['path'] !== '' ? $row['path'] : '#' . $row['doc_id'];
 @endphp
 <!DOCTYPE html>
 @if($evoTheme)
@@ -99,6 +102,7 @@
         <h1>{{ $t('module_name') }}</h1>
         <nav class="aa-tabs">
             <a href="{{ $link([]) }}" class="{{ $tab === 'overview' ? 'on' : '' }}">{{ $t('tab_overview') }}</a>
+            <a href="{{ $link(['tab' => 'content']) }}" class="{{ $tab === 'content' ? 'on' : '' }}">{{ $t('tab_content') }}</a>
             @if($canManage)
                 <a href="{{ $link(['tab' => 'doctor']) }}" class="{{ $tab === 'doctor' ? 'on' : '' }}">{{ $t('tab_doctor') }}</a>
             @endif
@@ -131,11 +135,16 @@
     <form class="aa-bar" method="get" action="{{ $baseUrl }}/">
         <div class="aa-presets">
             @foreach($presets as $preset)
-                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
+                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['tab' => $tab === 'content' ? 'content' : null, 'period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null, 'group' => $c['group'] ?? null, 'tv' => $c['tv'] ?? null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
             @endforeach
         </div>
         <span class="aa-row">
             <input type="hidden" name="period" value="custom">
+            @if($c !== null)
+                <input type="hidden" name="tab" value="content">
+                <input type="hidden" name="group" value="{{ $c['group'] }}">
+                @if($c['tv'] !== '')<input type="hidden" name="tv" value="{{ $c['tv'] }}">@endif
+            @endif
             <input type="date" name="from" value="{{ $o['period']['from'] }}" aria-label="{{ $t('period_from') }}">
             <span>–</span>
             <input type="date" name="to" value="{{ $o['period']['to'] }}" aria-label="{{ $t('period_to') }}">
@@ -151,6 +160,95 @@
         <span class="aa-muted">{{ $t('compared_with', ['from' => $o['previous']['from'], 'to' => $o['previous']['to']]) }}</span>
     </form>
 
+@if($c !== null)
+    @php
+        $groupLink = static fn (array $params): string => $link($params + ['tab' => 'content', 'group' => $c['group'], 'tv' => $c['tv'] !== '' ? $c['tv'] : null]);
+        $groupLabel = static function (array $row) use ($c, $t): string {
+            if ($row['label'] !== '') {
+                return $row['label'];
+            }
+
+            return match ($c['group']) {
+                'parent' => $t('content_root'),
+                'tv' => $t('content_tv_empty'),
+                default => $t('unknown'),
+            };
+        };
+    @endphp
+    <div class="aa-tables">
+        <section class="aa-card" style="grid-column:1/-1">
+            <h2>{{ $t('content_title') }}</h2>
+            <div class="aa-row" style="margin-bottom:.5rem">
+                <span class="aa-presets">
+                    @foreach(\Elcreator\aAnalytics\Reports\Content::GROUPS as $group)
+                        <a href="{{ $groupLink(['group' => $group]) }}" class="{{ $c['group'] === $group ? 'on' : '' }}">{{ $t('content_by_' . $group) }}</a>
+                    @endforeach
+                </span>
+                @if($c['group'] === 'tv')
+                    <form class="aa-row" method="get" action="{{ $baseUrl }}/">
+                        @foreach(['tab' => 'content', 'group' => 'tv'] + $keep as $name => $value)<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endforeach
+                        <select name="tv" aria-label="{{ $t('content_by_tv') }}">
+                            <option value="">{{ $t('content_tv_pick') }}</option>
+                            @foreach($c['tvs'] as $name => $caption)
+                                <option value="{{ $name }}" @if($name === $c['tv']) selected @endif>{{ $caption !== '' ? $caption . ' (' . $name . ')' : $name }}</option>
+                            @endforeach
+                        </select>
+                        <button type="submit">{{ $t('period_apply') }}</button>
+                    </form>
+                @endif
+            </div>
+            <table>
+                <thead><tr><th>{{ $t('content_by_' . $c['group']) }}</th><th class="n">{{ $t('col_docs') }}</th><th class="n">{{ $t('kpi_views') }}</th><th class="n">{{ $t('kpi_visitors') }}</th><th class="n">{{ $t('col_entries') }}</th><th class="n">{{ $t('col_exits') }}</th><th class="n">{{ $t('kpi_bounce_rate') }}</th></tr></thead>
+                <tbody>
+                @forelse($c['rows'] as $row)
+                    <tr>
+                        <td class="p">{{ $groupLabel($row) }}@if($c['group'] === 'document') <span class="aa-muted">#{{ $row['key'] }}</span>@endif</td>
+                        <td class="n">{{ $num($row['docs']) }}</td>
+                        <td class="n">{{ $num($row['views']) }}</td>
+                        <td class="n">{{ $num($row['visitors']) }}</td>
+                        <td class="n">{{ $num($row['entries']) }}</td>
+                        <td class="n">{{ $num($row['exits']) }}</td>
+                        <td class="n">{{ $pct($row['bounces'], $row['entries']) }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="7" class="aa-muted">{{ $c['group'] === 'tv' && $c['tv'] === '' ? $t('content_tv_pick') : $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card" style="grid-column:1/-1" id="aa-tree">
+            <h2>{{ $t('content_tree') }}</h2>
+            <p class="aa-row">
+                <a href="{{ $groupLink(['parent' => null]) }}#aa-tree">{{ $t('content_root') }}</a>
+                @foreach($c['tree']['trail'] as $crumb)
+                    <span>›</span><a href="{{ $groupLink(['parent' => $crumb['id']]) }}#aa-tree">{{ $crumb['title'] }}</a>
+                @endforeach
+            </p>
+            <table>
+                <thead><tr><th>{{ $t('col_page') }}</th><th class="n">{{ $t('content_own') }}</th><th class="n">{{ $t('content_subtree') }}</th><th class="n">{{ $t('kpi_visitors') }}</th><th class="n">{{ $t('col_entries') }}</th></tr></thead>
+                <tbody>
+                @if($c['tree']['parent'] > 0)
+                    <tr><td class="p">{{ $c['tree']['title'] }} <span class="aa-muted">#{{ $c['tree']['parent'] }}</span></td><td class="n">{{ $num($c['tree']['own']['views']) }}</td><td class="n"></td><td class="n">{{ $num($c['tree']['own']['visitors']) }}</td><td class="n">{{ $num($c['tree']['own']['entries']) }}</td></tr>
+                @endif
+                @forelse($c['tree']['children'] as $child)
+                    <tr>
+                        <td class="p">
+                            @if($child['isfolder'])<a href="{{ $groupLink(['parent' => $child['id']]) }}#aa-tree">{{ $child['title'] }}</a>@else{{ $child['title'] }}@endif
+                            <span class="aa-muted">#{{ $child['id'] }}</span>
+                        </td>
+                        <td class="n">{{ $num($child['own']['views']) }}</td>
+                        <td class="n">{{ $num($child['subtree']['views']) }}</td>
+                        <td class="n">{{ $num($child['subtree']['visitors']) }}</td>
+                        <td class="n">{{ $num($child['subtree']['entries']) }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" class="aa-muted">{{ $t('content_no_children') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+    </div>
+@else
     <section class="aa-kpis">
         @foreach($kpiLabels as $name => $label)
             @php $kpi = $o['kpis'][$name]; @endphp
@@ -186,7 +284,7 @@
                 <thead><tr><th>{{ $t('col_page') }}</th><th class="n">{{ $t('kpi_views') }}</th><th class="n">{{ $t('kpi_visitors') }}</th></tr></thead>
                 <tbody>
                 @forelse($o['pages'] as $row)
-                    <tr><td class="p">{{ $row['path'] !== '' ? $row['path'] : '#' . $row['doc_id'] }}</td><td class="n">{{ $num($row['views']) }}</td><td class="n">{{ $num($row['visitors']) }}</td></tr>
+                    <tr><td class="p">{{ $pageName($row) }}</td><td class="n">{{ $num($row['views']) }}</td><td class="n">{{ $num($row['visitors']) }}</td></tr>
                 @empty
                     <tr><td colspan="3" class="aa-muted">{{ $t('no_data') }}</td></tr>
                 @endforelse
@@ -221,6 +319,68 @@
                 </table>
             </section>
         @endforeach
+        <section class="aa-card">
+            <h2>{{ $t('top_channels') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('col_channel') }}</th><th class="n" title="{{ $t('first_touch_hint') }}">{{ $t('col_first_touch') }}</th><th class="n" title="{{ $t('last_touch_hint') }}">{{ $t('col_last_touch') }}</th><th class="n">{{ $t('kpi_views') }}</th></tr></thead>
+                <tbody>
+                @forelse($o['channels'] as $row)
+                    <tr><td>{{ $channelName($row['channel']) }}</td><td class="n">{{ $num($row['sessions']) }}</td><td class="n">{{ $num($row['last_sessions']) }}</td><td class="n">{{ $num($row['views']) }}</td></tr>
+                @empty
+                    <tr><td colspan="4" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card">
+            <h2>{{ $t('top_campaigns') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('col_campaign') }}</th><th class="n">{{ $t('col_first_touch') }}</th><th class="n">{{ $t('col_last_touch') }}</th></tr></thead>
+                <tbody>
+                @forelse($o['campaigns'] as $row)
+                    <tr><td class="p">{{ implode(' / ', array_map(static fn ($v) => $v !== '' ? $v : '–', [$row['utm_source'], $row['utm_medium'], $row['utm_campaign']])) }}</td><td class="n">{{ $num($row['sessions']) }}</td><td class="n">{{ $num($row['last_sessions']) }}</td></tr>
+                @empty
+                    <tr><td colspan="3" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card">
+            <h2>{{ $t('top_entries') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('col_page') }}</th><th class="n">{{ $t('col_entries') }}</th><th class="n">{{ $t('kpi_bounce_rate') }}</th></tr></thead>
+                <tbody>
+                @forelse($o['entries'] as $row)
+                    <tr><td class="p">{{ $pageName($row) }}</td><td class="n">{{ $num($row['entries']) }}</td><td class="n">{{ $pct($row['bounces'], $row['entries']) }}</td></tr>
+                @empty
+                    <tr><td colspan="3" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card">
+            <h2>{{ $t('top_exits') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('col_page') }}</th><th class="n">{{ $t('col_exits') }}</th><th class="n">{{ $t('col_exit_rate') }}</th></tr></thead>
+                <tbody>
+                @forelse($o['exits'] as $row)
+                    <tr><td class="p">{{ $pageName($row) }}</td><td class="n">{{ $num($row['exits']) }}</td><td class="n">{{ $pct($row['exits'], $row['views']) }}</td></tr>
+                @empty
+                    <tr><td colspan="3" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card">
+            <h2>{{ $t('scroll_depth') }}</h2>
+            <table>
+                <tbody>
+                @foreach($o['scroll']['bands'] as $band => $count)
+                    <tr><td>{{ $t('scroll_band_' . $band) }}</td><td class="n">{{ $num($count) }}</td><td class="n">{{ $pct($count, $o['scroll']['views']) }}</td></tr>
+                @endforeach
+                </tbody>
+            </table>
+        </section>
         <section class="aa-card" id="aa-annotations">
             <h2>{{ $t('annotations') }}</h2>
             <table>
@@ -255,6 +415,7 @@
             @endif
         </section>
     </div>
+@endif
 @endif
 </div>
 </div>
