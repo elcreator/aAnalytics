@@ -11,6 +11,24 @@ return [
     'collector_path' => '/_e',
     'script_path' => '/assets/e.js',
 
+    'collector' => [
+        // Largest beacon body accepted, in bytes, and the most items one beacon may carry.
+        'max_bytes' => 8192,
+        'max_items' => 20,
+        // Beacons per minute per client IP (APCu, else per-process memory); 0 turns the limit off.
+        'rate_limit' => 120,
+        // Hosts besides the request's own and site_url whose pages may send beacons (multisite domains).
+        'hosts' => [],
+        // Refuse a beacon that carries neither Origin nor Referer (browsers send Origin on every POST).
+        'require_origin' => true,
+    ],
+
+    // Country lookup without aCloudflare: path to a MaxMind GeoLite2/GeoIP2 Country database
+    // (needs geoip2/geoip2). Empty means no lookup.
+    'geoip' => [
+        'database' => '',
+    ],
+
     'retention' => [
         // Raw rows (aa_hits, aa_events, aa_vitals); rollups are kept indefinitely.
         'raw_days' => 60,

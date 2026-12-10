@@ -40,6 +40,54 @@ final class Config
         return static::path((string) static::get('script_path', '/assets/e.js'), '/assets/e.js');
     }
 
+    public static function collectorMaxBytes(): int
+    {
+        return max(512, min(65536, (int) static::get('collector.max_bytes', 8192)));
+    }
+
+    public static function collectorMaxItems(): int
+    {
+        return max(1, min(50, (int) static::get('collector.max_items', 20)));
+    }
+
+    /** Beacons per minute per client IP; 0 means unlimited. */
+    public static function collectorRateLimit(): int
+    {
+        return max(0, (int) static::get('collector.rate_limit', 120));
+    }
+
+    /** @return list<string> lower-cased host names (no scheme, no port) allowed to send beacons */
+    public static function collectorHosts(): array
+    {
+        $hosts = [];
+
+        foreach ((array) static::get('collector.hosts', []) as $host) {
+            $host = strtolower(trim((string) $host));
+
+            if (str_contains($host, '://')) {
+                $host = (string) parse_url($host, PHP_URL_HOST);
+            }
+
+            $host = preg_replace('/:\d+$/', '', $host);
+
+            if ($host !== '' && $host !== null) {
+                $hosts[] = $host;
+            }
+        }
+
+        return array_values(array_unique($hosts));
+    }
+
+    public static function collectorRequiresOrigin(): bool
+    {
+        return (bool) static::get('collector.require_origin', true);
+    }
+
+    public static function geoipDatabase(): string
+    {
+        return trim((string) static::get('geoip.database', ''));
+    }
+
     public static function rawRetentionDays(): int
     {
         return max(1, (int) static::get('retention.raw_days', 60));

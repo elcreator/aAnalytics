@@ -43,9 +43,12 @@ return new class extends Migration {
             $table->string('bot_kind', 32)->default('');
             $table->unsignedInteger('engaged_ms')->default(0);
             $table->unsignedTinyInteger('scroll_pct')->default(0);
+            // Client beacon id of a pageview: the later engagement beacon updates the hit by it.
+            $table->string('beacon', 40)->nullable();
 
             $table->index(['doc_id', 'ts'], "{$p}_doc_ts");
             $table->index(['session'], "{$p}_session");
+            $table->index(['beacon'], "{$p}_beacon");
         });
 
         $this->create('aa_events', function (Blueprint $table, string $p) {

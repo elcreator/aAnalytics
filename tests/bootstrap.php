@@ -24,6 +24,9 @@ final class AanalyticsTestCore
     /** @var list<string> */
     public static array $permissions = [];
 
+    /** @var list<callable> after-response callbacks, run by `aanalyticsRunDeferred()` */
+    public static array $deferred = [];
+
     public function getInstance(): self
     {
         return self::$instance ??= new self();
@@ -47,6 +50,11 @@ final class AanalyticsTestCore
     public function hasPermission($key): bool
     {
         return in_array((string) $key, self::$permissions, true);
+    }
+
+    public function deferAfterResponse(callable $callback): void
+    {
+        self::$deferred[] = $callback;
     }
 
     public function getLoginUserID($context = '')
