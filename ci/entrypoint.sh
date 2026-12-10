@@ -27,6 +27,12 @@ else
     echo "No /evo-src mount; the CMS will be cloned"
 fi
 
+# EVO_WITH: space-separated paths of sibling plugin checkouts mounted into the
+# container, installed next to this plugin (compose-evo.sh --with; joint stand).
+for with_dir in ${EVO_WITH:-}; do
+    compose_args+=(--with "$with_dir")
+done
+
 command=${1:-test}
 shift || true
 

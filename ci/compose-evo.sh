@@ -15,6 +15,7 @@
 #
 # Usage:
 #   ci/compose-evo.sh <target-dir> [--evo-src <path>] [--dev] [--install]
+#                     [--with <plugin-dir>]...
 #
 #   --evo-src <path>  build from a local Evolution checkout instead of cloning
 #                     EVO_REPO@EVO_REF (its vendor tree is not copied - it may
@@ -25,6 +26,9 @@
 #                     distributable build does not)
 #   --install         run the sqlite installer, publish the plugin's assets and
 #                     run its migrations, leaving a CMS that is ready to serve
+#   --with <dir>      install another plugin checkout next to this one, the
+#                     same way (its own ci/plugin.env names it); repeatable.
+#                     For joint stands of sibling plugins, never for releases
 #
 set -euo pipefail
 
@@ -45,13 +49,15 @@ target=''
 evo_src=''
 with_dev=0
 do_install=0
+with_dirs=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --evo-src) evo_src=$2; shift 2 ;;
         --dev) with_dev=1; shift ;;
         --install) do_install=1; shift ;;
-        -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+        --with) with_dirs+=("$2"); shift 2 ;;
+        -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
         -*) echo "compose-evo.sh: unknown option: $1" >&2; exit 2 ;;
         *) target=$1; shift ;;
     esac
@@ -178,6 +184,33 @@ tar -c -C "$plugin_dir" \
     --exclude=./dist \
     . | tar -x -C "$pkg_dir"
 
+# The --with plugins, each named by its own ci/plugin.env (read in a subshell,
+# so this plugin's variables stay as they are).
+with_packages=()
+with_providers=()
+with_specs=''
+for with_dir in ${with_dirs[@]+"${with_dirs[@]}"}; do
+    with_dir=$(cd "$with_dir" && pwd)
+    [ -f "$with_dir/ci/plugin.env" ] || { echo "compose-evo.sh: $with_dir/ci/plugin.env not found" >&2; exit 2; }
+    read -r w_package w_slug w_provider < <(. "$with_dir/ci/plugin.env" && printf '%s %s %s\n' "$PLUGIN_PACKAGE" "$PLUGIN_SLUG" "$PLUGIN_PROVIDER")
+    step "Plugin source (--with) -> core/custom/packages/$w_slug"
+    w_dir="$target/core/custom/packages/$w_slug"
+    rm -rf "$w_dir"
+    mkdir -p "$w_dir"
+    tar -c -C "$with_dir" \
+        --exclude=./.git \
+        --exclude=./vendor \
+        --exclude=./.idea \
+        --exclude=./.phpunit.cache \
+        --exclude=./node_modules \
+        --exclude=./tmp \
+        --exclude=./dist \
+        . | tar -x -C "$w_dir"
+    with_packages+=("$w_package")
+    with_providers+=("$w_provider")
+    with_specs="$with_specs $w_package=$w_slug"
+done
+
 # The plugin is shipped inside the build rather than only mirrored into
 # core/vendor, so the result stays re-installable without network access - and
 # so a `composer update` in the delivered tree resolves the plugin from the
@@ -188,7 +221,7 @@ step "core/custom/composer.json"
 # core this was built from has no business travelling into a published image.
 custom="$target/core/custom/composer.json"
 PLUGIN_PACKAGE="$PLUGIN_PACKAGE" PLUGIN_SLUG="$PLUGIN_SLUG" PLUGIN_EXTRAS="${PLUGIN_EXTRAS:-}" \
-    php "$here/lib/write-custom-composer.php" "$custom"
+    PLUGIN_WITH="$with_specs" php "$here/lib/write-custom-composer.php" "$custom"
 cat "$custom"
 
 step "composer update $PLUGIN_PACKAGE (partial)"
@@ -212,16 +245,18 @@ cp "$target/core/composer.lock" "$lock_before"
 # The optional packages from plugin.env (PLUGIN_EXTRAS) are named too, so they
 # may be installed; word splitting is intended.
 # shellcheck disable=SC2086
-( cd "$target/core" && composer update "${composer_args[@]}" --with-dependencies "$PLUGIN_PACKAGE" ${PLUGIN_EXTRAS:-} )
+( cd "$target/core" && composer update "${composer_args[@]}" --with-dependencies "$PLUGIN_PACKAGE" ${PLUGIN_EXTRAS:-} ${with_packages[@]+"${with_packages[@]}"} )
 
 step "What the plugin changed in core/composer.lock"
 php "$here/lib/lock-delta.php" "$lock_before" "$target/core/composer.lock"
 rm -f "$lock_before"
 
-if [ ! -d "$target/core/vendor/$PLUGIN_PACKAGE" ]; then
-    echo "compose-evo.sh: $PLUGIN_PACKAGE is not in core/vendor after the update" >&2
-    exit 1
-fi
+for package in "$PLUGIN_PACKAGE" ${with_packages[@]+"${with_packages[@]}"}; do
+    if [ ! -d "$target/core/vendor/$package" ]; then
+        echo "compose-evo.sh: $package is not in core/vendor after the update" >&2
+        exit 1
+    fi
+done
 
 if [ "$do_install" = 1 ]; then
     # --------------------------------------------------------- the install ---
@@ -255,6 +290,10 @@ if [ "$do_install" = 1 ]; then
     # (ExtrasCommand): assets first, then schema.
     step "artisan vendor:publish --provider=$PLUGIN_PROVIDER"
     ( cd "$target/core" && php artisan vendor:publish --provider="$PLUGIN_PROVIDER" --force --no-interaction )
+    for provider in ${with_providers[@]+"${with_providers[@]}"}; do
+        step "artisan vendor:publish --provider=$provider (--with)"
+        ( cd "$target/core" && php artisan vendor:publish --provider="$provider" --force --no-interaction )
+    done
 
     step "artisan migrate --force"
     ( cd "$target/core" && php artisan migrate --force --no-interaction )

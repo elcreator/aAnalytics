@@ -17,7 +17,15 @@ docker compose -f ci/compose.yaml run --rm test     # unit suite
 docker compose -f ci/compose.yaml run --rm build    # zip into ./dist
 docker compose -f ci/compose.yaml up serve          # CMS on http://localhost:8082
 ci/demo.sh                                          # the seeded demo on http://localhost:8082
+ci/joint.sh                                         # aAnalytics + aCloudflare on http://localhost:8083
 ```
+
+The joint stand (`compose.joint.yaml`, `joint.sh`, project `aanalytics-joint`)
+builds one CMS with this plugin and aCloudflare from the sibling checkout
+`../aCloudflare` (`ACLOUDFLARE_SRC`), installed by `compose-evo.sh --with`, and
+seeds both demos with Cloudflare simulated (`api.fake_api`). Its docker network
+lies in a Cloudflare edge range, so requests from the host arrive from a
+"Cloudflare peer" and `CF-Connecting-IP` is believed, as behind the real edge.
 
 The toolchain image is `aanalytics-ci:local` (set `CI_TAG` with another
 `PHP_VERSION`), the compose projects are `aanalytics-ci` and
@@ -77,7 +85,8 @@ Salo runtimes with the same Dockerfile, so the tag grid matches upstream's:
 | `plugin.env` | the only file that differs between the plugin repositories sharing this pipeline — package name, service provider, slug, test mode |
 | `smoke-extra.sh` | the plugin's own smoke assertions (tables, permissions, `aa:*` commands) |
 | `compose.demo.yaml`, `demo.sh`, `router.php` | the seeded demo: `php -S` with a router that hands friendly URLs to the CMS |
-| `compose-evo.sh` | assembles a CMS with the plugin in it: copy the CMS, `composer install` its locked tree, copy the plugin under `core/custom/packages/`, add it to `core/custom/composer.json`, partially update, and optionally install on sqlite, publish assets and migrate |
+| `compose-evo.sh` | assembles a CMS with the plugin in it: copy the CMS, `composer install` its locked tree, copy the plugin under `core/custom/packages/`, add it to `core/custom/composer.json`, partially update, and optionally install on sqlite, publish assets and migrate; `--with <dir>` installs another plugin checkout next to it (joint stand) |
+| `compose.joint.yaml`, `joint.sh` | the joint stand with aCloudflare (`EVO_WITH` tells the entrypoint which mounted checkouts to pass as `--with`) |
 | `run-tests.sh` | runs the plugin's unit suite, in whichever of the three ways `TEST_MODE` says |
 | `smoke.sh` | asserts the package resolved, its provider is discovered, its migrations applied, and the site answers over HTTP |
 | `lib/*.php` | the JSON, lock and sqlite reading the shell scripts should not be doing inline |
