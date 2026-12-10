@@ -4,7 +4,8 @@ Self-hosted, first-party analytics for **Evolution CMS 3.5+** that stays in the 
 application-level layer that uses the same data to recognise bots and attacks.
 
 > **Status: early.** Collection, rollups, the manager pages (overview, content, goals, vitals, bots, security) and the
-> doctor work; none of it has run on a production site yet.
+> doctor work, and the package is installed, smoke-tested and demoed inside a real CMS build (`ci/`); none of it has
+> run on a production site yet.
 
 ## Goals
 
@@ -34,6 +35,13 @@ Optional:
 php artisan package:installrequire elcreator/aanalytics "*"
 php artisan migrate
 ```
+
+Then make sure of two things the package cannot do for itself:
+
+- the CMS scheduler runs: the site's `* * * * * php core/artisan schedule:run` cron line drives the salt rotation,
+  rollups, scoring and pruning;
+- the web server passes `/_e` (the collector) and the script paths to `index.php`. nginx with the core's `ng.inx`
+  does; with the stock Apache `.htaccess` see `script_path` below. `php artisan aa:doctor` checks both.
 
 The migration adds three manager permissions and gives them to the Administrator role:
 
@@ -145,6 +153,20 @@ salt is random, and `aa:salt` deletes it the next day, so a hash cannot be turne
 visitor on another day. The CMS scheduler runs `aa:salt` every hour; it only acts when the day has changed. The site's
 `schedule:run` cron line must be active. A session ends after 30 minutes of inactivity, and at midnight.
 
+What is stored: the page path (query strings redacted), the referrer host and path, UTM tags, device class, browser,
+OS, country, language, screen class, engaged time and scroll depth, against the daily visitor hash. Raw IPs appear
+only in the security tables (`aa_signals`, and as keys of `aa_actors` and `aa_bot_checks`), which are pruned after
+`retention.security_days` (14). Raw analytics rows go after `retention.raw_days` (60); the daily rollups that remain
+hold no visitor-level data.
+
+**Legitimate interest.** In the default mode nothing is stored on or read from the visitor's device and no visitor can
+be followed from one day to the next, which is the setup under which many sites measure their audience on the basis of
+legitimate interest (GDPR Art. 6(1)(f)) without a consent banner, and under which several EU regulators exempt
+audience measurement from consent. The security layer processes IP addresses to keep the site secure (Recital 49). Mention
+both in your privacy notice; Do Not Track and Global Privacy Control are honoured by default (`privacy.dnt`,
+`privacy.gpc`). The opt-in cookie mode (`privacy.cookies`) does store an identifier and needs consent where the
+ePrivacy rules apply. This is a description of the design, not legal advice: your own assessment decides.
+
 The collector endpoint is registered outside the CMS session middleware and sets no cookie itself. It answers `204` before anything
 is written: the hits of a request are written in one batch after the response has been sent. Request bodies are never
 stored, and query strings are stored only after redaction.
@@ -161,6 +183,7 @@ The scheduler runs these through the same `schedule:run` cron line:
 | `aa:report` | daily, 03:50 | Dispatches yesterday's `aAnalytics.PageStats` and `aAnalytics.NotFoundReport` events for other packages, once per day (`--day=Y-m-d`, `--force`). |
 | `aa:verify-bots` | every 10 minutes | Checks crawlers that claim to be Googlebot, Bingbot, Applebot and the like by reverse DNS plus forward confirmation (`--limit=N` IPs per run); results are reused per IP for `bots.verify_days`. A failed check marks the hits as an impersonator and raises a `bot_impersonation` signal. |
 | `aa:score` | every 5 minutes | Runs the detectors over new security signals and updates actor scores; every change is stored with its evidence (`--limit=N` signals per pass). Running it twice changes nothing. |
+| `aa:demo --run` | by hand | Writes demo data (30 days of hits, events, vitals, bots, attackers' signals, annotations, demo pages and goals), then scores and rolls it up. Refuses a database with data unless `--fresh` empties the aAnalytics tables first. For demos only. |
 | `aa:erase --visitor=<id>` | by hand | Cookie mode only: deletes one visitor's raw rows and identity links, then recomputes the days they touched. |
 
 Reports over date ranges read the rollups, so they trail the raw data by at most one rollup pass. The live view reads
@@ -168,7 +191,20 @@ the raw hits of the last 30 minutes.
 
 ## Security signals
 
-Observe-only for now: signals become scores with evidence, nothing is blocked.
+Signals become scores with evidence; what happens next is `security.mode`:
+
+| Mode | What it does |
+|---|---|
+| `observe` (default) | records and scores only; nothing is challenged or blocked, not even an actor a manager blocked by hand |
+| `suggest` | the Security tab proposes challenges and blocks from the scores; only what a manager does there is enforced |
+| `auto` | actors whose score reaches `security.states` are challenged (50) or blocked (100) automatically, at most `security.auto` per state and hour; every action expires (`security.ttl`) |
+
+Enforcement goes through the responders: `local` (a compiled PHP list checked on front-end pages, the collector and
+logins: `403`, or `429` with `Retry-After`; signed-in managers are never stopped on the front end), `challenge` (a
+challenged IP must pass aCloudflare's Turnstile, the core captcha or proof of work to log in), `edge` (aCloudflare
+blocks the IP at Cloudflare, see below) and `notify` (a dashboard line and the daily `aa:digest` mail). Verified
+crawlers, the allowlist, the server's own and Cloudflare addresses, trusted proxies and IPs of recent manager sessions
+are never acted on.
 
 - **Sensors** (after the response, on server hits): a real 404 on a probe path (`wp-*`, `.env`, `.git/`, phpMyAdmin,
   backups, other CMS admin paths, `/vendor/`, `/core/`) or any other 404, SQLi/XSS/LFI/RCE patterns in the path and
@@ -254,6 +290,25 @@ Answers are `{"data": ...}`, errors RFC 9457 problem details. For ingest, the fr
 browser's beacon body unchanged and names the visitor with `X-AA-Client-IP`, `X-AA-Client-UA`, `X-AA-Client-Lang`
 and `X-AA-Host`; without a client IP the hit is counted without a visitor hash.
 
+## Working with aCloudflare
+
+Both packages work alone; installed together they share one contract, versioned (`contractVersion()`, currently 1)
+and called only through container bindings and string-named events:
+
+- aAnalytics binds `aanalytics.signals`. aCloudflare records its own security signals there and reads human
+  pageviews, page stats, 404s, web vitals (p75 of the last 28 days) and actor scores for its own module.
+- aCloudflare binds `acloudflare.edge`. aAnalytics takes the visitor's real IP (`request()->ip()` after aCloudflare's
+  normalisation) and country from it, compares edge pageviews with measured human ones on the Bots tab, and links to
+  aCloudflare's module for AI-bot blocking and `cfImage` resizing.
+- Security: when `security.responders.edge` is on and the mode enforces, a block or challenge goes to Cloudflare with
+  `blockIp($ip, $state, $note, $ttl)` (auto mode at most `security.auto.edge` an hour); without a usable binding the
+  `aAnalytics.ThreatDetected` event is fired instead, never both. Expiry, unblock and allow fire
+  `aAnalytics.ThreatCleared` (and `unblockIp` for blocks pushed through the binding).
+- From aCloudflare: `aCloudflare.CollectBypass` asks for the collector and script paths (kept out of the edge cache
+  and WAF), `aCloudflare.Purged` becomes a chart annotation, `aCloudflare.IpActioned` marks the actor as handled at the
+  edge. Daily, `aa:report` dispatches `aAnalytics.PageStats` and `aAnalytics.NotFoundReport`.
+- Logins: when aCloudflare's Turnstile pipe is on the login pipeline, a challenged IP is challenged with Turnstile.
+
 ## For other packages
 
 aAnalytics requires no sibling package and references none of their classes. Other packages, aCloudflare first, use
@@ -283,6 +338,15 @@ The tests borrow an Evolution core's autoloader, so the package has no vendor di
 
 ```
 EVO_CORE_PATH_TEST=<core with dev deps> php <core>/vendor/pestphp/pest/bin/pest --no-coverage
+```
+
+`ci/` builds a real Evolution CMS with the package installed, the same way in GitHub Actions and in Docker (on Windows
+call `docker.exe`); see [ci/README.md](ci/README.md):
+
+```
+docker compose -f ci/compose.yaml run --rm test     # the unit suite inside a CMS build
+docker compose -f ci/compose.yaml run --rm build    # install, smoke test, zip into ./dist
+ci/demo.sh                                          # seeded demo on http://localhost:8082 (admin / Passw0rd123)
 ```
 
 ## License

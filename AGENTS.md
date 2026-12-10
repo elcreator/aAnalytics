@@ -43,7 +43,7 @@ src/Classify/                Bots (UA list -> class/name, headless hint bits), B
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune), ExportCommand (aa:export),
                              PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
                              ReportCommand (aa:report), VerifyBotsCommand (aa:verify-bots), ScoreCommand (aa:score, then
-                             the responders), DigestCommand (aa:digest, 07:15), Schedules
+                             the responders), DigestCommand (aa:digest, 07:15), DemoCommand (aa:demo, never scheduled), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`) and vitals.script_path (`/assets/v.js`), bare routes; ETag
@@ -89,6 +89,10 @@ src/Api/                     Operations (every eMCP tool / sApi read as plain fu
 src/Mcp/                     Registration (soft eMCP detection + register, seams), ToolProvider, AnalyticsTool (base:
                              RequiresPermission + handle), Tools/ (10 thin tools: #[Name] + schema)
 src/Export/Exporter          CSV / JSONL of a report or raw rows (hits, events, vitals), formula-safe CSV
+src/Demo/Seeder             aa:demo data: raw rows (hits, events, vitals, bot/404 server hits, attackers' signals),
+                             demo pages + template, goals, annotations, then the real Scorer, Responder and Runner
+ci/                          CMS build pipeline copied from aMount/aCloudflare (plugin.env, smoke-extra.sh, demo files,
+                             router env prefix, compose name/image/port differ); .github/ workflows + docker
 skills/aanalytics/SKILL.md   the agent skill (format of the sibling packages' skills)
 tests/                       Pest, in-memory SQLite built by the package's real migrations; stubs/ (TwoFactor, Mcp, SApi)
 ```
@@ -379,6 +383,21 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
 - **Soft integrations only**: string class names, `class_exists`, `Schema::hasTable` and `app()->bound()` inside
   try/catch. No sibling package goes in `require`.
 
+- **Demo** (`aa:demo --run [--fresh] [--days=30] [--seed=]`): nothing without `--run`; refuses tables with data unless
+  `--fresh` (empties `Seeder::TABLES`, keeps goals). Deterministic per seed and day (hashes from the seed, `mt_srand`).
+  Attackers use documentation ranges only (192.0.2/24, 198.51.100/24, 203.0.113/24, 2001:db8::/32), in the last
+  three days (decay). Demo pages are found by alias or created with the core `SiteContent` model; pages whose template
+  prints no `</body>` (the stock "Minimal Template") get the `aanalytics-demo` template, else the beacon has no place.
+  Paths come from `makeUrl()` after the cache is cleared. Never schedule it (`ConsoleTest` pins the schedule list).
+- **CI / Docker**: `ci/compose.yaml` (project `aanalytics-ci`, image `aanalytics-ci:local`), demo project
+  `aanalytics-demo` on 8082 (`ci/demo.sh`, which seeds `aa:demo --run --fresh`). `EVO_SRC` defaults to
+  `../../evolution` from `ci/`. `ci/router.php` hands paths it never serves (`/.env`, `/.git/...`) to the CMS as unknown
+  friendly URLs, so the 404 sensor sees probes. Git Bash: pass `MSYS_NO_PATHCONV=1` for container paths, but not for
+  `ci/demo.sh` (it needs the converted compose path). The full CMS build ships sTask (`Queue: stask`).
+- **Manager login by curl** needs `Origin`/`Referer` (core CSRF referer check); on a fresh install `a=2` redirects to the
+  settings page (`a=17`), so the dashboard widget is not reachable until they are saved. `tmp/demo_check.py` (outside git)
+  holds the curl checks.
+
 ## Tests
 
 ```
@@ -386,7 +405,8 @@ EVO_CORE_PATH_TEST=<core with dev deps> php <core>/vendor/pestphp/pest/bin/pest 
 ```
 
 `tests/bootstrap.php` stubs `evo()` (`AanalyticsTestCore`) and provides `AanalyticsTestContainer`, which records
-`registerRoutingModule()` calls and answers `runningInConsole()`. Helpers live in `tests/helpers.php`:
+`registerRoutingModule()` calls and answers `runningInConsole()`. Helpers live in `tests/aa-helpers.php` (not `helpers.php`: Pest auto-loads `tests/Helpers.php`, and on a
+case-insensitive bind mount, as in the Docker test, it would be loaded twice):
 `aanalyticsBoot()` (fresh SQLite plus migrations, resets the buffer, rate limiter, `ServerCapture` and the stub core's
 document fields), `aanalyticsRunDeferred()` (runs
 what `AanalyticsTestCore::deferAfterResponse()` recorded), `aanalyticsMigrate('up'|'down')`, `aanalyticsCreateAclTables()`

@@ -63,15 +63,15 @@ it('registers nothing in the manager when disabled', function () {
     expect($this->app->modules)->toBe([]);
 });
 
-it('boots in a console without sTask installed', function () {
+// The test core has no sTask; a full CMS build (the Docker suite) ships it. Either way boot must work.
+it('boots in a console with or without sTask installed', function () {
     $this->app->console = true;
 
     $provider = new aAnalyticsServiceProvider($this->app);
     $provider->register();
     $provider->boot();
 
-    expect(class_exists('Seiger\\sTask\\Workers\\BaseWorker'))->toBeFalse()
-        ->and($this->app->modules)->toHaveCount(1);
+    expect($this->app->modules)->toHaveCount(1);
 });
 
 it('exposes its English messages under the aAnalytics namespace', function () {

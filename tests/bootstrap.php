@@ -147,4 +147,4 @@ final class AanalyticsTestContainer extends \Illuminate\Container\Container
 
 // Loaded from here rather than a `Pest.php`: Pest's root is the borrowed core, which would never
 // discover one living in this package.
-require __DIR__ . '/helpers.php';
+require __DIR__ . '/aa-helpers.php';

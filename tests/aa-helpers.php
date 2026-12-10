@@ -126,6 +126,7 @@ function aanalyticsRunCommand(string $name, array $arguments = []): array
         'aa:verify-bots' => Elcreator\aAnalytics\Console\VerifyBotsCommand::class,
         'aa:score' => Elcreator\aAnalytics\Console\ScoreCommand::class,
         'aa:export' => Elcreator\aAnalytics\Console\ExportCommand::class,
+        'aa:demo' => Elcreator\aAnalytics\Console\DemoCommand::class,
     ];
     $command = new $classes[$name]();
     $command->setLaravel(Illuminate\Container\Container::getInstance());
