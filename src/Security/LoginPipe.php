@@ -6,6 +6,8 @@ use Elcreator\aAnalytics\Collect\Buffer;
 use Elcreator\aAnalytics\Contract\Events;
 use Elcreator\aAnalytics\Contract\Signals;
 use Elcreator\aAnalytics\Support\Config;
+use Elcreator\aAnalytics\Support\Ip;
+use Elcreator\aAnalytics\Support\Lang;
 use Elcreator\aAnalytics\Support\SiteKey;
 
 /**
@@ -69,6 +71,9 @@ final class LoginPipe
      */
     public function handle($attempt, \Closure $next)
     {
+        // Refused before the credentials are checked, and not noted as a failed login.
+        self::guard($attempt);
+
         try {
             $user = $next($attempt);
         } catch (\Throwable $e) {
@@ -82,6 +87,55 @@ final class LoginPipe
         self::note($attempt, $user !== null && $user !== false);
 
         return $user;
+    }
+
+    /**
+     * The local responder on logins (outside observe mode): a blocked IP is refused, a
+     * challenged one must pass {@see Challenge}. Remember-me logins are left alone.
+     */
+    private static function guard(mixed $attempt): void
+    {
+        $refusal = null;
+
+        try {
+            $stage = is_object($attempt) && is_string($attempt->stage ?? null) ? $attempt->stage : '';
+            $request = self::request();
+
+            if (!Config::isEnabled() || in_array($stage, self::SKIPPED_STAGES, true)) {
+                return;
+            }
+
+            $ip = Ip::client($request);
+            $decision = Guard::decide($ip);
+
+            if ($decision === null) {
+                return;
+            }
+
+            if ($decision['state'] === Policy::BLOCK) {
+                $refusal = Lang::get('login_refused', ['minutes' => (int) ceil($decision['retry'] / 60)]);
+            } elseif ($decision['state'] === Policy::CHALLENGE && Config::securityResponder('challenge')) {
+                $input = $request !== null ? $request->request->all() + $request->query->all() : $_POST;
+
+                if (!Challenge::passed(Challenge::method(), (string) $ip, $input)) {
+                    $refusal = Lang::get('login_challenge');
+                }
+            }
+        } catch (\Throwable) {
+            return;
+        }
+
+        if ($refusal !== null) {
+            throw self::refusal($refusal);
+        }
+    }
+
+    /** The core's ServiceActionException when it exists (the login form shows its message). */
+    private static function refusal(string $message): \Throwable
+    {
+        $class = 'EvolutionCMS\\Exceptions\\ServiceActionException';
+
+        return class_exists($class) ? new $class($message) : new \RuntimeException($message);
     }
 
     /** sha256 of the trimmed, lower-cased username, 16 hex characters; '' for none. */

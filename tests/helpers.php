@@ -71,6 +71,12 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
     Elcreator\aAnalytics\Security\RateCounter::reset();
     Elcreator\aAnalytics\Security\Patterns::reset();
     Elcreator\aAnalytics\Security\FormGuard::$clock = null;
+    Elcreator\aAnalytics\Security\Guard::$terminate = null;
+    Elcreator\aAnalytics\Security\Policy::reset();
+    Elcreator\aAnalytics\Security\Blocklist::$path = sys_get_temp_dir() . '/aanalytics-test-' . getmypid() . '/blocklist.php';
+    if (is_file(Elcreator\aAnalytics\Security\Blocklist::$path)) {
+        unlink(Elcreator\aAnalytics\Security\Blocklist::$path);
+    }
 
     if ($migrate) {
         aanalyticsMigrate();

@@ -16,6 +16,7 @@ use Elcreator\aAnalytics\Security\Detectors\RateAndBreadth;
 use Elcreator\aAnalytics\Security\Detectors\ReferrerSpam;
 use Elcreator\aAnalytics\Security\Detectors\SoftSignals;
 use Elcreator\aAnalytics\Support\Config;
+use Elcreator\aAnalytics\Support\Ip;
 use Elcreator\aAnalytics\Support\Lang;
 use Illuminate\Support\Facades\DB;
 
@@ -28,7 +29,10 @@ use Illuminate\Support\Facades\DB;
  * The score is never incremented: it is {@see score()}, the sum of the actor's evidence deltas,
  * each halved every half-life of its detector. Every change of the stored score is therefore
  * explained by evidence rows (plus the passing of time, which only {@see refresh()} writes back).
- * Status is never touched here: observe-only until a responder card.
+ *
+ * A subnet (/24, /64) gets its own `subnet` evidence only when {@see Config::securitySubnet()}
+ * `min_ips` of its IPs each reach `min_score`, and then only the score those IPs all reach: one
+ * busy address behind CGNAT never blames its neighbours. Status is never touched here: {@see Responder} runs after the pass.
  */
 final class Scorer
 {
@@ -46,6 +50,13 @@ final class Scorer
     public const REFRESH_AFTER = 3600;
 
     public const REFRESH_LIMIT = 500;
+
+    public const SUBNET = 'subnet';
+
+    public const SUBNET_HALF_LIFE = 86400;
+
+    /** Member keys kept in one subnet evidence row. */
+    public const SUBNET_MEMBERS = 20;
 
     /** @var list<Detector> */
     private readonly array $detectors;
@@ -101,6 +112,7 @@ final class Scorer
 
             DB::transaction(function () use ($deltas, $now, $maxId, &$actors): void {
                 $actors = $this->apply($deltas, $now);
+                $actors += $this->escalateSubnets($deltas, $now);
                 DB::table(self::STATE)->updateOrInsert(['name' => self::WATERMARK], ['last_id' => $maxId, 'last_ts' => $now->format('Y-m-d H:i:s'), 'updated_at' => $now->format('Y-m-d H:i:s')]);
             });
         }
@@ -161,10 +173,102 @@ final class Scorer
         return count($byActor);
     }
 
+    /**
+     * Subnets of the IPs in `$deltas` whose strong members (score >= `min_score`) number at
+     * least `min_ips` get one `subnet` evidence row raising their score to the level that
+     * `min_ips` members reach (the `min_ips`-th highest score): never harsher than its members.
+     * Nothing is written when the subnet already stands there, so a rerun adds nothing.
+     *
+     * @param list<ScoreDelta> $deltas
+     * @return int subnet actors updated
+     */
+    public function escalateSubnets(array $deltas, \DateTimeInterface $now): int
+    {
+        $rule = Config::securitySubnet();
+        $stamp = Carbon::instance($now)->format('Y-m-d H:i:s');
+        $subnets = [];
+
+        foreach ($deltas as $delta) {
+            if ($delta->actorKind === 'ip' && ($cidr = Ip::subnet($delta->ip)) !== null) {
+                $subnets[$cidr] = true;
+            }
+        }
+
+        $updated = 0;
+
+        foreach (array_keys($subnets) as $cidr) {
+            $members = self::strongMembers($cidr, $rule['min_score']);
+
+            if (count($members) < $rule['min_ips']) {
+                continue;
+            }
+
+            arsort($members);
+            $level = array_values($members)[$rule['min_ips'] - 1];
+            $current = $this->score($cidr, $now);
+
+            if ($level - $current < 1) {
+                continue;
+            }
+
+            $actor = DB::table('aa_actors')->where('key', $cidr)->first();
+
+            DB::table('aa_actor_evidence')->insert([
+                'actor_key' => $cidr,
+                'ts' => $stamp,
+                'detector' => self::SUBNET,
+                'delta' => $level - $current,
+                'evidence' => json_encode([
+                    'reason' => 'subnet_ips',
+                    'ips' => count($members),
+                    'level' => $level,
+                    'members' => array_slice(array_keys($members), 0, self::SUBNET_MEMBERS),
+                ], JSON_UNESCAPED_SLASHES),
+            ]);
+
+            if ($actor === null) {
+                DB::table('aa_actors')->insert(['key' => $cidr, 'kind' => 'subnet', 'first_seen' => $stamp, 'last_seen' => $stamp]);
+            }
+
+            DB::table('aa_actors')->where('key', $cidr)->update(['last_seen' => $stamp, 'score' => $this->score($cidr, $now), 'score_at' => $stamp]);
+            $updated++;
+        }
+
+        return $updated;
+    }
+
+    /**
+     * IP actors inside a /24 or /64 with at least `$minScore`: the hex key starts with the
+     * network's first 3 (IPv4) or 8 (IPv6) bytes.
+     *
+     * @return array<string, int> key => score
+     */
+    public static function strongMembers(string $cidr, int $minScore): array
+    {
+        [$network, $prefix] = explode('/', $cidr) + [1 => ''];
+        $packed = @inet_pton($network);
+
+        if ($packed === false || !in_array((int) $prefix, [24, 64], true)) {
+            return [];
+        }
+
+        $hex = substr(bin2hex($packed), 0, intdiv((int) $prefix, 4));
+        $length = strlen($packed) * 2;
+        $out = [];
+
+        foreach (DB::table('aa_actors')->where('kind', 'ip')->where('key', 'like', $hex . '%')->where('score', '>=', $minScore)->get(['key', 'score']) as $row) {
+            if (strlen((string) $row->key) === $length) {
+                $out[(string) $row->key] = (int) $row->score;
+            }
+        }
+
+        return $out;
+    }
+
     /** Σ evidence delta × 0.5^(age / half-life of its detector), rounded. */
     public function score(string $actorKey, \DateTimeInterface $now): int
     {
-        $halfLives = [];
+        $halfLives = [self::SUBNET => self::SUBNET_HALF_LIFE];
 
         foreach ($this->detectors as $detector) {
             $halfLives[$detector->name()] = max(1, $detector->halfLife());

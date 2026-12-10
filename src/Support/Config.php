@@ -12,7 +12,7 @@ final class Config
 
     public const PRIVACY_POLICIES = ['aggregate', 'drop', 'ignore'];
 
-    public const SECURITY_MODES = ['observe', 'suggest', 'respond'];
+    public const SECURITY_MODES = ['observe', 'suggest', 'auto'];
 
     public const QUEUE_DRIVERS = ['auto', 'system', 'stask'];
 
@@ -270,8 +270,110 @@ final class Config
     public static function securityMode(): string
     {
         $mode = strtolower(trim((string) static::get('security.mode', 'observe')));
+        // `respond` was the name before `auto`.
+        $mode = $mode === 'respond' ? 'auto' : $mode;
 
         return in_array($mode, self::SECURITY_MODES, true) ? $mode : 'observe';
+    }
+
+    public const SECURITY_STATES = ['challenge' => 50, 'block' => 100];
+
+    public const SECURITY_TTL = ['challenge' => 3600, 'block' => 86400];
+
+    public const SECURITY_AUTO_LIMITS = ['challenge' => 50, 'block' => 20, 'edge' => 10];
+
+    public const SECURITY_SUBNET = ['min_ips' => 3, 'min_score' => 50];
+
+    public const SECURITY_RESPONDERS = ['local', 'challenge', 'edge', 'notify'];
+
+    public const CHALLENGE_METHODS = ['auto', 'turnstile', 'captcha', 'pow'];
+
+    /** Score from which an actor is challenged / blocked; block never below challenge. */
+    public static function securityStateThreshold(string $state): int
+    {
+        $value = static::get('security.states.' . $state, self::SECURITY_STATES[$state] ?? 0);
+        $value = is_numeric($value) && (int) $value > 0 ? (int) $value : (self::SECURITY_STATES[$state] ?? 0);
+
+        return $state === 'block' ? max($value, self::securityStateThreshold('challenge')) : $value;
+    }
+
+    /** Seconds a challenge / block lasts; every state but allow expires. */
+    public static function securityTtl(string $state): int
+    {
+        $value = static::get('security.ttl.' . $state, self::SECURITY_TTL[$state] ?? 3600);
+
+        return is_numeric($value) && (int) $value > 0 ? min((int) $value, 90 * 86400) : (self::SECURITY_TTL[$state] ?? 3600);
+    }
+
+    /** Automatic actions per hour in auto mode (challenge, block, edge); 0 means none. */
+    public static function securityAutoLimit(string $name): int
+    {
+        $value = static::get('security.auto.' . $name, self::SECURITY_AUTO_LIMITS[$name] ?? 0);
+
+        return is_numeric($value) ? max(0, (int) $value) : (self::SECURITY_AUTO_LIMITS[$name] ?? 0);
+    }
+
+    /** @return array{min_ips: int, min_score: int} */
+    public static function securitySubnet(): array
+    {
+        $out = [];
+
+        foreach (self::SECURITY_SUBNET as $key => $default) {
+            $value = static::get('security.subnet.' . $key, $default);
+            $out[$key] = is_numeric($value) && (int) $value > 0 ? (int) $value : $default;
+        }
+
+        // One IP never makes a subnet: CGNAT and office NAT put many people behind one /24.
+        $out['min_ips'] = max(2, $out['min_ips']);
+
+        return $out;
+    }
+
+    /** Responders are on unless set to false: local, challenge, edge, notify. */
+    public static function securityResponder(string $name): bool
+    {
+        return in_array($name, self::SECURITY_RESPONDERS, true) && (bool) static::get('security.responders.' . $name, true);
+    }
+
+    /** @return list<string> valid IPs and CIDRs that are never challenged or blocked */
+    public static function securityAllowlist(): array
+    {
+        $list = static::get('security.allowlist', []);
+
+        return array_values(array_filter(array_map('strval', is_array($list) ? $list : []), [Ip::class, 'isValidRange']));
+    }
+
+    public static function securityChallengeMethod(): string
+    {
+        $method = strtolower(trim((string) static::get('security.challenge.method', 'auto')));
+
+        return in_array($method, self::CHALLENGE_METHODS, true) ? $method : 'auto';
+    }
+
+    /** Leading zero bits a proof-of-work answer needs. */
+    public static function securityPowBits(): int
+    {
+        return max(8, min(24, (int) static::get('security.challenge.pow_bits', 16)));
+    }
+
+    /** The HTTP status of a local block: 403 or 429. */
+    public static function securityBlockStatus(): int
+    {
+        return (int) static::get('security.local.status', 403) === 429 ? 429 : 403;
+    }
+
+    /** The compiled blocklist file; '' means the default under the core storage. */
+    public static function securityBlocklistPath(): string
+    {
+        return trim((string) static::get('security.local.path', ''));
+    }
+
+    /** Daily digest recipient; '' turns the digest off. */
+    public static function securityDigestTo(): string
+    {
+        $to = trim((string) static::get('security.digest', ''));
+
+        return filter_var($to, FILTER_VALIDATE_EMAIL) !== false ? $to : '';
     }
 
     /** Detector thresholds and windows: each key falls back to its default on its own (the merge is shallow). */

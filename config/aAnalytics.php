@@ -152,8 +152,29 @@ return [
     ],
 
     'security' => [
-        // observe: record signals and scores only; suggest: propose actions; respond: act (with expiry).
+        // observe: record signals and scores only, never act; suggest: the Security tab proposes
+        // actions and enforces the ones a manager takes; auto: act within the hourly limits below,
+        // every action with an expiry.
         'mode' => 'observe',
+        // Score thresholds of the states (allow comes from the allowlist, verified bots, the
+        // server's own and managers' IPs) and how long each state lasts, in seconds.
+        'states' => ['challenge' => 50, 'block' => 100],
+        'ttl' => ['challenge' => 3600, 'block' => 86400],
+        // Auto mode: most actions per hour; the rest stay suggestions.
+        'auto' => ['challenge' => 50, 'block' => 20, 'edge' => 10],
+        // A /24 or /64 is scored only when this many of its IPs reach min_score each.
+        'subnet' => ['min_ips' => 3, 'min_score' => 50],
+        // IPs and CIDRs that are never challenged or blocked.
+        'allowlist' => [],
+        // Responder chain, each one can be turned off: local (compiled PHP array), challenge
+        // (logins), edge (aCloudflare), notify (dashboard, digest).
+        'responders' => ['local' => true, 'challenge' => true, 'edge' => true, 'notify' => true],
+        // Local responder: HTTP status of a block (403 or 429) and the compiled file ('' = under the core storage).
+        'local' => ['status' => 403, 'path' => ''],
+        // Login challenge: auto (aCloudflare Turnstile, else core captcha, else proof of work), turnstile, captcha, pow.
+        'challenge' => ['method' => 'auto', 'pow_bits' => 16],
+        // Daily security digest to this address; '' sends none.
+        'digest' => '',
         // Cheap checks on server hits after the response (404 probes, payload patterns, header
         // anomalies, spam referrers, request rate); their signals are scored by aa:score.
         'sensors' => true,

@@ -4,7 +4,8 @@
     evo-ui; with evo-ui (3.6+) it takes evo-ui's assets and theme classes.
 
     View data: $t (translator closure), $baseUrl, $csrfToken, $o (Overview::build(), null on the doctor tab or
-    without tables), $c (content tab data, else null), $g (goals tab data, else null), $b (bots tab data, else null), $goalTypes, $sites,
+    without tables), $c (content tab data, else null), $g (goals tab data, else null), $b (bots tab data, else null),
+    $s (Reports\Security::build() on the security tab, else null), $securityActions, $securityFilters, $goalTypes, $sites,
     $presets, $canManage, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
 --}}
 @php
@@ -105,6 +106,7 @@
             <a href="{{ $link(['tab' => 'content']) }}" class="{{ $tab === 'content' ? 'on' : '' }}">{{ $t('tab_content') }}</a>
             <a href="{{ $link(['tab' => 'goals']) }}" class="{{ $tab === 'goals' ? 'on' : '' }}">{{ $t('tab_goals') }}</a>
             <a href="{{ $link(['tab' => 'bots']) }}" class="{{ $tab === 'bots' ? 'on' : '' }}">{{ $t('tab_bots') }}</a>
+            <a href="{{ $link(['tab' => 'security']) }}" class="{{ $tab === 'security' ? 'on' : '' }}">{{ $t('tab_security') }}</a>
             @if($canManage)
                 <a href="{{ $link(['tab' => 'doctor']) }}" class="{{ $tab === 'doctor' ? 'on' : '' }}">{{ $t('tab_doctor') }}</a>
             @endif
@@ -130,6 +132,98 @@
             </tbody>
         </table>
         <p class="aa-muted">{{ $t('doctor_cli_hint') }}</p>
+    </section>
+@elseif($tab === 'security' && ($s ?? null) !== null)
+    @php
+        $secLink = static fn (array $params): string => $baseUrl . '/?' . http_build_query(array_filter($params + ['tab' => 'security'], static fn ($v) => $v !== null && $v !== ''));
+        $stateClass = static fn (string $state): string => ['block' => 'fail', 'challenge' => 'warn', 'allow' => 'ok'][$state] ?? 'info';
+    @endphp
+    <section class="aa-kpis">
+        <div class="aa-card aa-kpi"><div class="l">{{ $t('security_mode') }}</div><div class="v">{{ $t('security_mode_' . $s['mode']) }}</div><div class="aa-muted">{{ $t('security_mode_' . $s['mode'] . '_hint') }}</div></div>
+        <div class="aa-card aa-kpi"><div class="l">{{ $t('security_blocked') }}</div><div class="v">{{ $num($s['counts']['block']) }}</div><div class="aa-muted">{{ $t('security_threshold', ['score' => $s['thresholds']['block']]) }}</div></div>
+        <div class="aa-card aa-kpi"><div class="l">{{ $t('security_challenged') }}</div><div class="v">{{ $num($s['counts']['challenge']) }}</div><div class="aa-muted">{{ $t('security_threshold', ['score' => $s['thresholds']['challenge']]) }}</div></div>
+        <div class="aa-card aa-kpi"><div class="l">{{ $t('security_suggested') }}</div><div class="v">{{ $num($s['counts']['suggested']) }}</div><div class="aa-muted">{{ $t('security_suggested_hint') }}</div></div>
+    </section>
+
+    @if($s['actor'] !== null)
+        @php $a = $s['actor']; @endphp
+        <section class="aa-card">
+            <h2>{{ $t('security_actor', ['ip' => $a['ip']]) }} <span class="aa-status {{ $stateClass($a['status']) }}">{{ $t('security_state_' . $a['status']) }}</span></h2>
+            <p class="aa-muted">{{ $t('security_actor_meta', ['score' => $a['score'], 'first' => $a['first_seen'], 'last' => $a['last_seen']]) }}@if($a['status_until']) · {{ $t('security_until', ['until' => $a['status_until']]) }}@endif @if($a['verified_bot'] !== '') · {{ $t('security_verified_bot', ['bot' => $a['verified_bot']]) }}@endif @if($a['allowed']) · {{ $t('security_allowed_' . $a['allowed']) }}@endif</p>
+            @if($a['note'] !== '')<p>{{ $a['note'] }}</p>@endif
+            @if($canManage)
+                <form method="post" action="{{ $baseUrl }}/security/action" class="aa-row">
+                    <input type="hidden" name="_token" value="{{ $csrfToken }}">
+                    <input type="hidden" name="tab" value="security">
+                    <input type="hidden" name="actor" value="{{ $a['key'] }}">
+                    <input type="hidden" name="target" value="{{ $a['key'] }}">
+                    <select name="action" aria-label="{{ $t('security_action') }}">
+                        @foreach($securityActions as $action)<option value="{{ $action }}">{{ $t('security_action_' . $action) }}</option>@endforeach
+                    </select>
+                    <select name="ttl" aria-label="{{ $t('security_ttl') }}">
+                        <option value="">{{ $t('security_ttl_default') }}</option>
+                        <option value="3600">{{ $t('security_ttl_hour') }}</option>
+                        <option value="86400">{{ $t('security_ttl_day') }}</option>
+                        <option value="604800">{{ $t('security_ttl_week') }}</option>
+                    </select>
+                    <input type="text" name="reason" required maxlength="200" placeholder="{{ $t('security_reason') }}" aria-label="{{ $t('security_reason') }}">
+                    <button type="submit">{{ $t('security_apply') }}</button>
+                </form>
+            @endif
+            <h2>{{ $t('security_timeline') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('security_col_time') }}</th><th>{{ $t('security_col_detector') }}</th><th class="n">{{ $t('security_col_delta') }}</th><th>{{ $t('security_col_reason') }}</th><th>{{ $t('security_col_detail') }}</th></tr></thead>
+                <tbody>
+                @forelse($a['timeline'] as $e)
+                    <tr><td>{{ $e['ts'] }}</td><td>{{ $e['detector'] }}</td><td class="n">{{ $e['delta'] > 0 ? '+' . $e['delta'] : $e['delta'] }}</td><td>{{ $e['reason'] }}</td><td class="aa-muted" style="word-break:break-all">{{ json_encode(array_diff_key($e['detail'], ['reason' => 1, 'signals' => 1]), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) }}</td></tr>
+                @empty
+                    <tr><td colspan="5" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+    @endif
+
+    <section class="aa-card">
+        <h2>{{ $t('security_actors') }}</h2>
+        <p class="aa-presets">
+            @foreach($securityFilters as $filter)
+                <a href="{{ $secLink(['filter' => $filter === 'all' ? null : $filter]) }}" class="{{ $s['filter'] === $filter ? 'on' : '' }}">{{ $t('security_filter_' . $filter) }}</a>
+            @endforeach
+            @if($canManage)<a href="{{ $baseUrl }}/security.csv?{{ http_build_query(['filter' => $s['filter']]) }}">{{ $t('security_export') }}</a>@endif
+        </p>
+        <table>
+            <thead><tr><th>{{ $t('security_col_ip') }}</th><th class="n">{{ $t('security_col_score') }}</th><th>{{ $t('security_col_state') }}</th><th>{{ $t('security_col_recommended') }}</th><th>{{ $t('security_col_first') }}</th><th>{{ $t('security_col_last') }}</th><th></th></tr></thead>
+            <tbody>
+            @forelse($s['actors'] as $row)
+                <tr>
+                    <td><a href="{{ $secLink(['actor' => $row['key'], 'filter' => $s['filter'] === 'all' ? null : $s['filter']]) }}">{{ $row['ip'] }}</a></td>
+                    <td class="n">{{ $num($row['score']) }}</td>
+                    <td><span class="aa-status {{ $stateClass($row['status']) }}">{{ $t('security_state_' . $row['status']) }}</span>@if($row['status_until']) <span class="aa-muted">{{ $row['status_until'] }}</span>@endif</td>
+                    <td>{{ $t('security_state_' . $row['recommended']) }}</td>
+                    <td class="aa-muted">{{ $row['first_seen'] }}</td>
+                    <td class="aa-muted">{{ $row['last_seen'] }}</td>
+                    <td>@if($row['verified_bot'] !== '')<span class="aa-status ok">{{ $row['verified_bot'] }}</span>@endif</td>
+                </tr>
+            @empty
+                <tr><td colspan="7" class="aa-muted">{{ $t('no_data') }}</td></tr>
+            @endforelse
+            </tbody>
+        </table>
+    </section>
+
+    <section class="aa-card">
+        <h2>{{ $t('security_feed') }}</h2>
+        <table>
+            <thead><tr><th>{{ $t('security_col_time') }}</th><th>{{ $t('security_col_ip') }}</th><th>{{ $t('security_col_detector') }}</th><th class="n">{{ $t('security_col_delta') }}</th><th>{{ $t('security_col_reason') }}</th></tr></thead>
+            <tbody>
+            @forelse($s['feed'] as $e)
+                <tr><td>{{ $e['ts'] }}</td><td><a href="{{ $secLink(['actor' => $e['key']]) }}">{{ $e['ip'] }}</a></td><td>{{ $e['detector'] }}</td><td class="n">{{ $e['delta'] > 0 ? '+' . $e['delta'] : $e['delta'] }}</td><td>{{ $e['reason'] }}</td></tr>
+            @empty
+                <tr><td colspan="5" class="aa-muted">{{ $t('no_data') }}</td></tr>
+            @endforelse
+            </tbody>
+        </table>
     </section>
 @elseif($o === null)
     <p class="aa-muted">{{ $t('not_set_up') }}</p>

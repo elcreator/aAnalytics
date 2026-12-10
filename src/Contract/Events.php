@@ -7,6 +7,7 @@ use Elcreator\aAnalytics\Collect\BeaconPayload;
 use Elcreator\aAnalytics\Collect\Buffer;
 use Elcreator\aAnalytics\Collect\Record;
 use Elcreator\aAnalytics\Reports\Annotations;
+use Elcreator\aAnalytics\Security\Blocklist;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Ip;
 use Elcreator\aAnalytics\Support\Lang;
@@ -161,6 +162,11 @@ final class Events
                     'evidence' => json_encode(['mode' => $mode, 'ttl' => $ttl, 'source' => $source, 'note' => $note], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 ]);
             });
+
+            // The local list follows; the edge is never told again (this may echo our own push).
+            if (Config::securityResponder('local')) {
+                Blocklist::compile($now);
+            }
         } catch (\Throwable) {
             // The edge acted anyway; only our record of it is missing.
         }
