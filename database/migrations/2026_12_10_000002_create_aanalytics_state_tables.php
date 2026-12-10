@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * State: actors and their evidence, annotations, daily salts, live sessions, cookie-mode
- * identities, the rollup watermarks and the claimed beacon ids.
+ * identities, manager-made goals, the rollup watermarks and the claimed beacon ids.
  */
 return new class extends Migration {
     public function up(): void
@@ -102,6 +102,21 @@ return new class extends Migration {
             $table->index(['user_id'], "{$p}_user");
         });
 
+        // Goals made on the manager's Goals tab (config goals are not stored). `rule` holds the
+        // matcher fields of Goals\Goals::normalise(): path, doc_id, template, event, props.
+        $this->create('aa_goals', function (Blueprint $table, string $p) {
+            $table->bigIncrements('id');
+            $table->string('key', 64);
+            $table->string('label', 191)->default('');
+            $table->string('type', 16)->default('pageview');
+            $table->json('rule')->nullable();
+            $table->decimal('value', 15, 4)->nullable();
+            $table->dateTime('created_at');
+            $table->unsignedInteger('created_by')->nullable();
+
+            $table->unique(['key'], "{$p}_key");
+        });
+
         // One watermark per rollup: the last raw row folded in.
         $this->create('aa_rollup_state', function (Blueprint $table, string $p) {
             $table->string('name', 64)->primary("{$p}_pk");
@@ -113,7 +128,7 @@ return new class extends Migration {
 
     public function down(): void
     {
-        foreach (['aa_rollup_state', 'aa_identities', 'aa_beacons', 'aa_sessions_live', 'aa_salts', 'aa_annotations', 'aa_actor_evidence', 'aa_actors'] as $name) {
+        foreach (['aa_rollup_state', 'aa_goals', 'aa_identities', 'aa_beacons', 'aa_sessions_live', 'aa_salts', 'aa_annotations', 'aa_actor_evidence', 'aa_actors'] as $name) {
             Schema::dropIfExists($name);
         }
     }

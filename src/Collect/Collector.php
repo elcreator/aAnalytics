@@ -118,12 +118,37 @@ final class Collector
 
     private static function event(array $item): array
     {
+        $props = self::eventProps($item['name'], $item['props']);
+
         return [
             'doc_id' => $item['doc_id'],
             'name' => $item['name'],
-            'props' => $item['props'] !== null ? json_encode($item['props'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
+            'props' => $props !== null ? json_encode($props, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
             'value' => $item['value'],
         ];
+    }
+
+    /**
+     * The automatic events keep only what e.js is meant to send, whatever a client posts: a
+     * link URL without query or fragment (`download`, `outbound`), nothing for `mailto`/`tel`.
+     *
+     * @param array<string, scalar|null>|null $props
+     * @return array<string, scalar|null>|null
+     */
+    public static function eventProps(string $name, ?array $props): ?array
+    {
+        if (in_array($name, ['mailto', 'tel'], true)) {
+            return null;
+        }
+
+        if (in_array($name, ['download', 'outbound'], true) && is_array($props)) {
+            $url = is_string($props['url'] ?? null) ? (string) preg_replace('/[?#].*$/s', '', $props['url']) : '';
+            $props = array_filter(['url' => $url, 'ext' => is_string($props['ext'] ?? null) ? strtolower(substr($props['ext'], 0, 10)) : null], static fn ($v) => $v !== null && $v !== '');
+
+            return $props !== [] ? $props : null;
+        }
+
+        return $props;
     }
 
     private static function vital(array $item, array $context): array

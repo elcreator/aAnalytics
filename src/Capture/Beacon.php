@@ -14,8 +14,15 @@ final class Beacon
     private static ?string $version = null;
 
     /**
-     * `<script defer src=… data-e=… data-d=…>`. The doc id is printed, not `[*id*]`: the injector
-     * runs after the parser. With no id given, the current document's.
+     * Queues `aa()` calls until e.js has loaded, which replays them. The injector puts it before
+     * `</head>` (`beacon.stub`), also for managers, so page scripts can always call `aa()`.
+     */
+    public const STUB = '<script>window.aa=window.aa||function(){(window.aa.q=window.aa.q||[]).push(arguments)}</script>';
+
+    /**
+     * `<script defer src=… data-e=… data-d=… data-dl=…>`. The doc id is printed, not `[*id*]`: the injector runs after the parser. With no id given,
+     * the current document's. `data-dl` lists the download extensions, `data-na` turns the
+     * other automatic events off.
      */
     public static function tag(?int $docId = null): string
     {
@@ -25,6 +32,16 @@ final class Beacon
             'data-e' => self::collectorUrl(),
             'data-d' => (string) max(0, $docId),
         ];
+
+        $extensions = Config::downloadExtensions();
+
+        if ($extensions !== []) {
+            $attributes['data-dl'] = implode(' ', $extensions);
+        }
+
+        if (!Config::autoEvents()) {
+            $attributes['data-na'] = '1';
+        }
 
         if (Config::beaconSpa()) {
             $attributes['data-spa'] = '1';

@@ -31,7 +31,40 @@ return [
         'skip_managers' => true,
         // Count history API navigations (pushState, popstate) as pageviews: single-page apps.
         'spa' => false,
+        // Print a one-line inline stub before the tag, so aa('event', ...) calls made before e.js
+        // has loaded are queued, not lost. Off for a strict CSP without 'unsafe-inline' (then call
+        // aa() only after the script has loaded, or add the stub yourself with a nonce).
+        'stub' => true,
     ],
+
+    // Events: aa('event', name, {props}, value) from page scripts, plus automatic ones from e.js.
+    'events' => [
+        // Link clicks on these extensions become `download` events (also for files nginx serves
+        // directly); an empty list turns them off.
+        'downloads' => ['pdf', 'zip', 'rar', '7z', 'gz', 'tgz', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'csv', 'txt', 'epub', 'mp3', 'mp4', 'dmg', 'exe', 'msi', 'apk', 'iso'],
+        // `outbound` link clicks, `mailto` and `tel` clicks (never the address), `form` submits of
+        // forms with a data-aa-form attribute (only its value is sent).
+        'auto' => true,
+        // Repeated downloads of the same file by the same visitor within this many seconds count
+        // once; download_signal downloads inside the window raise a `download_repeat` signal (0 = off).
+        'download_window' => 1800,
+        'download_signal' => 5,
+    ],
+
+    // Goals: conversions counted in the daily rollups. Keys are goal names ([a-z0-9_.-]); goals
+    // added on the manager's Goals tab live in aa_goals, and a config goal wins over one of the same key.
+    //   'signup'  => ['label' => 'Sign-up', 'type' => 'pageview', 'path' => '/thanks/*'],
+    //   'contact' => ['type' => 'pageview', 'doc_id' => [12, 14]],   // or 'template' => 5
+    //   'lead'    => ['type' => 'event', 'event' => 'form', 'props' => ['form' => 'contact'], 'value' => 10],
+    //   'order'   => ['type' => 'server', 'event' => 'scommerce.order'],   // value from the event
+    'goals' => [],
+
+    // Funnels: ordered steps (goal keys or inline goal rules) within one session, or within a
+    // number of seconds per visitor (cookieless: never across midnight). Computed from raw data
+    // (so at most retention.raw_days back) and cached for funnel_cache seconds.
+    //   'checkout' => ['label' => 'Checkout', 'window' => 'session', 'steps' => ['cart', 'order']],
+    'funnels' => [],
+    'funnel_cache' => 600,
 
     // A source=server hit per document request (OnWebPageInit), for no-JS clients and bot analysis.
     // Never counted as a pageview: the beacon is the source of truth for humans.

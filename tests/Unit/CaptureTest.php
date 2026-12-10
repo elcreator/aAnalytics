@@ -56,7 +56,17 @@ function aanalyticsResponds(int|false $status): void
 // --- beacon tag and injection ---
 
 it('renders one tag with the doc id, the collector path and a cache-busting version', function () {
-    expect(Beacon::tag(42))->toBe('<script defer src="/assets/e.js?v=' . Beacon::version() . '" data-e="/_e" data-d="42"></script>');
+    $dl = implode(' ', Config::DOWNLOAD_EXTENSIONS);
+
+    expect(Beacon::tag(42))->toBe('<script defer src="/assets/e.js?v=' . Beacon::version() . '" data-e="/_e" data-d="42" data-dl="' . $dl . '"></script>');
+
+    $this->app['config']->set(Config::KEY . '.events', ['downloads' => ['.PDF', 'bad ext', 'zip'], 'auto' => false]);
+
+    expect(Beacon::tag(42))->toBe('<script defer src="/assets/e.js?v=' . Beacon::version() . '" data-e="/_e" data-d="42" data-dl="pdf zip" data-na="1"></script>');
+
+    $this->app['config']->set(Config::KEY . '.events', ['downloads' => []]);
+
+    expect(Beacon::tag(42))->not->toContain('data-dl')->not->toContain('data-na');
 
     $this->app['config']->set(Config::KEY . '.beacon.spa', true);
     AanalyticsTestCore::$config['base_url'] = '/sub/';
@@ -94,11 +104,14 @@ it('never touches JSON, other types or a body without </body>', function () {
 });
 
 it('leaves the tag out for a manager, and takes a cached snippet tag out', function () {
-    expect(Injector::inject(AANALYTICS_PAGE, 1, 'text/html', true))->toBe(AANALYTICS_PAGE);
+    // Only the aa() stub is added, so page scripts calling aa() do not fail for managers.
+    $withStub = str_replace('</head>', Beacon::STUB . '</head>', AANALYTICS_PAGE);
+
+    expect(Injector::inject(AANALYTICS_PAGE, 1, 'text/html', true))->toBe($withStub);
 
     $cached = str_replace('</body>', Beacon::tag(1) . '</body>', AANALYTICS_PAGE);
 
-    expect(Injector::inject($cached, 1, 'text/html', true))->toBe(AANALYTICS_PAGE);
+    expect(Injector::inject($cached, 1, 'text/html', true))->toBe($withStub);
 });
 
 it('injects on OnWebPagePrerender with the current document id', function () {
@@ -121,7 +134,7 @@ it('skips JSON documents by their content type on OnWebPagePrerender', function 
 it('skips signed-in managers unless configured otherwise, and honours inject off', function () {
     AanalyticsTestCore::$manager = 1;
 
-    expect(aanalyticsPrerender($this->events, AANALYTICS_PAGE))->toBe(AANALYTICS_PAGE);
+    expect(aanalyticsPrerender($this->events, AANALYTICS_PAGE))->toBe(str_replace('</head>', Beacon::STUB . '</head>', AANALYTICS_PAGE));
 
     $this->app['config']->set(Config::KEY . '.beacon.skip_managers', false);
 
@@ -217,10 +230,42 @@ it('gives aLatteX the {aaBeacon} tag and function', function () {
 
 // --- the script ---
 
-it('keeps e.js within 1.5 KB gzipped', function () {
+it('keeps e.js within 2 KB gzipped', function () {
     $source = file_get_contents(Beacon::file());
 
-    expect(strlen(gzencode($source, 9)))->toBeLessThanOrEqual(1536);
+    expect(strlen(gzencode($source, 9)))->toBeLessThanOrEqual(2048);
+});
+
+it('puts the aa() stub before </head> once, for managers too, and never strips it', function () {
+    $page = '<html><head><title>x</title></head><body><button onclick="aa(\'event\', \'b\')">b</button></body></html>';
+    $visitor = Injector::inject($page, 3, 'text/html');
+    $manager = Injector::inject(str_replace('</body>', Beacon::tag(3) . '</body>', $page), 3, 'text/html', true);
+
+    expect($visitor)->toContain('<title>x</title>' . Beacon::STUB . '</head>')
+        ->and(substr_count($visitor, Beacon::STUB))->toBe(1)
+        ->and($visitor)->toContain(Beacon::tag(3) . '</body>')
+        ->and(Injector::inject($visitor, 3, 'text/html'))->toBe($visitor)
+        ->and($manager)->toContain(Beacon::STUB . '</head>')
+        ->and(Beacon::present($manager))->toBeFalse()
+        ->and(Injector::inject('<body>no head</body>', 3, 'text/html'))->not->toContain(Beacon::STUB);
+
+    $this->app['config']->set(Config::KEY . '.beacon.stub', false);
+
+    expect(Injector::inject($page, 3, 'text/html'))->not->toContain(Beacon::STUB);
+});
+
+it('offers the event API, automatic events and the stub queue in e.js', function () {
+    $source = file_get_contents(Beacon::file());
+
+    expect($source)->toContain("k: 'ev'")
+        ->toContain("ev('download', { url:")
+        ->toContain("ev('outbound', { url: a.host + a.pathname })")
+        ->toContain("ev(p.slice(0, -1))")
+        ->toContain("getAttribute('data-aa-form')")
+        ->toContain('w.aa.q')
+        ->toContain("data-dl")
+        ->toContain("data-na")
+        ->and(Beacon::STUB)->toContain('window.aa.q');
 });
 
 it('speaks the collector wire format and uses no blocklisted words', function () {

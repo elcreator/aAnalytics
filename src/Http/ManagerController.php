@@ -3,6 +3,8 @@
 namespace Elcreator\aAnalytics\Http;
 
 use Elcreator\aAnalytics\Doctor\Doctor;
+use Elcreator\aAnalytics\Goals\Funnels;
+use Elcreator\aAnalytics\Goals\Goals;
 use Elcreator\aAnalytics\Reports\Annotations;
 use Elcreator\aAnalytics\Reports\Chart;
 use Elcreator\aAnalytics\Reports\Content;
@@ -24,7 +26,7 @@ use Symfony\Component\HttpFoundation\Response as BaseResponse;
 /**
  * The manager module. One server-rendered page (works without evo-ui and without JavaScript);
  * state changes are plain POST forms with the CSRF token, answered by a 303 back to the page.
- * Reading needs `aanalytics`; annotations and the doctor need `aanalytics_manage`.
+ * Reading needs `aanalytics`; annotations, goals and the doctor need `aanalytics_manage`.
  *
  * Never `response()` or `view()`: the CMS helpers need a booted container.
  */
@@ -43,10 +45,12 @@ final class ManagerController
         $tab = match (true) {
             $manage && $wanted === 'doctor' => 'doctor',
             $wanted === 'content' => 'content',
+            $wanted === 'goals' => 'goals',
             default => 'overview',
         };
         $overview = null;
         $content = null;
+        $goals = null;
         $sites = [];
         $notice = self::notice($request);
 
@@ -57,6 +61,7 @@ final class ManagerController
                 $period = self::period($request);
                 $overview = Overview::build($query, $period);
                 $content = $tab === 'content' ? self::contentData($request, $query, $period) : null;
+                $goals = $tab === 'goals' ? self::goalsData($query, $period) : null;
             } catch (\Throwable) {
                 // Missing tables (migrations not run): the doctor says why; a viewer gets a short note.
                 $notice = ['kind' => 'error', 'text' => Lang::get('not_set_up')];
@@ -70,6 +75,8 @@ final class ManagerController
             'csrfToken' => Csrf::token(),
             'o' => $overview,
             'c' => $content,
+            'g' => $goals,
+            'goalTypes' => Goals::TYPES,
             'sites' => $sites,
             'presets' => array_keys(Period::PRESETS),
             'canManage' => $manage,
@@ -120,6 +127,87 @@ final class ManagerController
             'rows' => $group === 'tv' && $tv === '' ? [] : Content::grouped($query, $period, $group, $tv),
             'tree' => Content::tree($query, $period, $parent !== null && ctype_digit($parent) ? (int) $parent : 0),
         ];
+    }
+
+    /** The goals tab as JSON: every goal with its conversions over the period, and the funnels. */
+    public function goals(Request $request): JsonResponse
+    {
+        if (!self::may(Permissions::VIEW)) {
+            return self::fail('forbidden', 403);
+        }
+
+        $query = self::query($request);
+        $period = self::period($request);
+
+        return new JsonResponse(['ok' => true, 'site' => $query->siteKey(), 'period' => ['from' => $period->from, 'to' => $period->to]] + self::goalsData($query, $period));
+    }
+
+    /** @return array{sessions: int, goals: list<array>, funnels: list<array>} */
+    private static function goalsData(Query $query, Period $period): array
+    {
+        // A worker-mode runtime keeps statics between requests: read the goals fresh.
+        Goals::reset();
+        $stats = $query->goals($period->from, $period->to);
+        $sessions = $query->totals($period->from, $period->to)['sessions'];
+        $rows = [];
+
+        foreach (Goals::all() as $key => $goal) {
+            $stat = $stats[$key] ?? ['conversions' => 0, 'visitors' => 0, 'value_sum' => 0.0];
+            $rows[] = [
+                'key' => $key,
+                'label' => $goal['label'] !== '' ? $goal['label'] : $key,
+                'type' => $goal['type'],
+                'rule' => Goals::describe($goal),
+                'source' => $goal['source'],
+                'id' => $goal['id'],
+                'conversions' => (int) $stat['conversions'],
+                'visitors' => (int) $stat['visitors'],
+                'value_sum' => (float) $stat['value_sum'],
+                // Pageview goals count once per session, so this is a session conversion rate for them.
+                'rate' => $sessions > 0 ? round(100 * $stat['conversions'] / $sessions, 2) : null,
+            ];
+        }
+
+        $funnels = [];
+
+        foreach (Funnels::all() as $funnel) {
+            $funnels[] = Funnels::report($funnel, $query->siteKey(), $period->from, $period->to);
+        }
+
+        return ['sessions' => $sessions, 'goals' => $rows, 'funnels' => $funnels];
+    }
+
+    public function storeGoal(Request $request): BaseResponse
+    {
+        if ($refusal = self::refuse($request)) {
+            return $refusal;
+        }
+
+        Goals::reset();
+        $input = [];
+
+        foreach (['key', 'label', 'type', 'by', 'match', 'props', 'value'] as $field) {
+            $input[$field] = self::text($request, $field) ?? '';
+        }
+
+        $id = Goals::add($input, self::userId());
+
+        if ($id === null) {
+            return self::answer($request, ['ok' => false, 'error' => 'invalid', 'message' => Lang::get('goal_invalid')], 422, 'goal_invalid');
+        }
+
+        return self::answer($request, ['ok' => true, 'id' => $id], 200, 'goal_added');
+    }
+
+    public function deleteGoal(Request $request, $id): BaseResponse
+    {
+        if ($refusal = self::refuse($request)) {
+            return $refusal;
+        }
+
+        return is_numeric($id) && Goals::delete((int) $id)
+            ? self::answer($request, ['ok' => true], 200, 'goal_deleted')
+            : self::answer($request, ['ok' => false, 'error' => 'not_found', 'message' => Lang::get('goal_missing')], 404, 'goal_missing');
     }
 
     public function overview(Request $request): JsonResponse
@@ -197,6 +285,7 @@ final class ManagerController
             'from' => self::text($request, 'from'),
             'to' => self::text($request, 'to'),
             'site' => self::text($request, 'site'),
+            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals'], true) ? self::text($request, 'tab') : null,
             'notice' => $notice,
         ], static fn ($value) => $value !== null && $value !== '');
 
@@ -225,7 +314,7 @@ final class ManagerController
     private static function notice(Request $request): ?array
     {
         $notice = self::text($request, 'notice');
-        $known = ['annotation_added' => 'ok', 'annotation_deleted' => 'ok', 'annotation_invalid' => 'error', 'annotation_missing' => 'error'];
+        $known = ['annotation_added' => 'ok', 'annotation_deleted' => 'ok', 'annotation_invalid' => 'error', 'annotation_missing' => 'error', 'goal_added' => 'ok', 'goal_deleted' => 'ok', 'goal_invalid' => 'error', 'goal_missing' => 'error'];
 
         return $notice !== null && isset($known[$notice]) ? ['kind' => $known[$notice], 'text' => Lang::get($notice)] : null;
     }
@@ -246,7 +335,7 @@ final class ManagerController
     {
         $path = rtrim($request->getBaseUrl() . $request->getPathInfo(), '/');
 
-        return (string) preg_replace('#/(?:annotations(?:/[^/]+/delete)?|overview\.json|content\.json|doctor)$#', '', $path);
+        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|doctor)$#', '', $path);
     }
 
     private static function may(string $permission): bool

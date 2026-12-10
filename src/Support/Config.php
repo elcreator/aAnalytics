@@ -141,6 +141,55 @@ final class Config
         return trim((string) static::get('reports.tv', ''));
     }
 
+    /** File extensions whose link clicks e.js reports as `download` (lower case, no dot). */
+    public const DOWNLOAD_EXTENSIONS = ['pdf', 'zip', 'rar', '7z', 'gz', 'tgz', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'csv', 'txt', 'epub', 'mp3', 'mp4', 'dmg', 'exe', 'msi', 'apk', 'iso'];
+
+    /** @return list<string> download extensions; a missing or invalid list keeps the defaults, an empty one turns downloads off */
+    public static function downloadExtensions(): array
+    {
+        $value = static::get('events.downloads');
+
+        if (!is_array($value)) {
+            return self::DOWNLOAD_EXTENSIONS;
+        }
+
+        $out = [];
+
+        foreach ($value as $ext) {
+            $ext = strtolower(ltrim(trim((string) $ext), '.'));
+
+            if (preg_match('/^[a-z0-9]{1,10}$/', $ext) === 1) {
+                $out[] = $ext;
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
+    /** Outbound links, `mailto:`/`tel:` and `data-aa-form` submits as automatic events. */
+    public static function autoEvents(): bool
+    {
+        return (bool) static::get('events.auto', true);
+    }
+
+    /** Seconds within which repeated downloads of one file by one visitor count once (0 = every click). */
+    public static function downloadWindow(): int
+    {
+        return max(0, min(86400, (int) static::get('events.download_window', 1800)));
+    }
+
+    /** Downloads of one file by one visitor inside the window that raise a signal; 0 turns it off. */
+    public static function downloadSignal(): int
+    {
+        return max(0, (int) static::get('events.download_signal', 5));
+    }
+
+    /** Print the `aa()` queue stub (an inline script) before the e.js tag. */
+    public static function beaconStub(): bool
+    {
+        return (bool) static::get('beacon.stub', true);
+    }
+
     public static function rawRetentionDays(): int
     {
         return max(1, (int) static::get('retention.raw_days', 60));

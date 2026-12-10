@@ -56,6 +56,7 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
     AanalyticsTestCore::$manager = false;
     AanalyticsTestCore::$urls = [];
     Elcreator\aAnalytics\Support\Documents::reset();
+    Elcreator\aAnalytics\Goals\Goals::reset();
     $evo = evo();
     $evo->documentIdentifier = 0;
     $evo->documentOutput = '';

@@ -7,7 +7,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Writes one request's records: claims every beacon id in `aa_beacons` (a taken id means a
- * retried beacon, which is skipped; server hits carry none), extends sessions for pageviews, then one multi-row INSERT
+ * retried beacon, which is skipped; server hits carry none), extends sessions for pageviews, gives
+ * events the visitor's open session (read-only: an event never starts or extends one), then one multi-row INSERT
  * per raw table. Engagement items update the pageview hit they name. All in one transaction, so
  * a failed insert does not burn the ids.
  */
@@ -56,6 +57,10 @@ final class DbWriter implements Writer
                 if ($record->hasVisitorColumns()) {
                     $row['visitor'] = $record->visitor;
                     $row['session'] = $record->visitor !== null ? ($sessions[$record->siteKey . "\0" . $record->visitor] ?? null) : null;
+
+                    if ($row['session'] === null && $record->visitor !== null && $record->kind === BeaconPayload::EVENT) {
+                        $row['session'] = Sessions::find($record->visitor, $record->siteKey, new \DateTimeImmutable($record->ts));
+                    }
                 }
 
                 $rows[$record->table()][] = $row;

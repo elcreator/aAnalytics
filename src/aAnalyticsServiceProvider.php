@@ -19,6 +19,7 @@ use Elcreator\aAnalytics\Http\CollectController;
 use Elcreator\aAnalytics\Http\DashboardWidget;
 use Elcreator\aAnalytics\Http\DocumentPanel;
 use Elcreator\aAnalytics\Http\ScriptController;
+use Elcreator\aAnalytics\Integrations\Conversions;
 use Elcreator\aAnalytics\Queue\Jobs;
 use Elcreator\aAnalytics\Queue\STaskQueue;
 use Elcreator\aAnalytics\Queue\SystemQueue;
@@ -143,13 +144,15 @@ class aAnalyticsServiceProvider extends ServiceProvider
     }
 
     /**
-     * Contract events in every context: purges, IP actions and `aAnalytics.Track` come from the
-     * manager and the console as often as from the front end.
+     * Contract events in every context: purges, IP actions, `aAnalytics.Track` and the sibling
+     * conversions (orders, sign-ins, payment webhooks) come from the manager and the console as
+     * often as from the front end.
      */
     protected function registerContractEvents(): void
     {
         if ($this->app->bound('events')) {
             Events::register($this->app['events']);
+            Conversions::register($this->app['events']);
         }
     }
 

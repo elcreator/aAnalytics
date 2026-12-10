@@ -20,6 +20,14 @@ interface SessionStore
      */
     public function touch(string $siteKey, string $visitor, DateTimeInterface $at, int $timeout, array $hit = []): array;
 
+    /**
+     * The visitor's open session at `$at` (a hit within `$timeout` seconds before it), without
+     * extending it: events join the session of the pageview that came before them.
+     *
+     * @return string|null 8 raw bytes
+     */
+    public function find(string $siteKey, string $visitor, DateTimeInterface $at, int $timeout): ?string;
+
     /** Forget sessions idle for longer than `$timeout` seconds; returns how many went. */
     public function purge(DateTimeInterface $now, int $timeout): int;
 }

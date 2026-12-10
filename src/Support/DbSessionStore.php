@@ -70,6 +70,22 @@ final class DbSessionStore implements SessionStore
         return ['id' => $id, 'new' => true];
     }
 
+    public function find(string $siteKey, string $visitor, DateTimeInterface $at, int $timeout): ?string
+    {
+        $row = DB::table(self::TABLE)
+            ->where('site_key', $siteKey)
+            ->where('visitor', $visitor)
+            ->where('last_seen', '>=', self::format(DateTimeImmutable::createFromInterface($at)->modify('-' . $timeout . ' seconds')))
+            ->orderByDesc('last_seen')
+            ->first(['session']);
+
+        if ($row === null) {
+            return null;
+        }
+
+        return is_resource($row->session) ? (string) stream_get_contents($row->session) : (string) $row->session;
+    }
+
     public function purge(DateTimeInterface $now, int $timeout): int
     {
         $before = self::format(DateTimeImmutable::createFromInterface($now)->modify('-' . $timeout . ' seconds'));

@@ -77,6 +77,11 @@ it('uses a bound store and falls back to the table for anything else', function 
             return ['id' => 'xxxxxxxx', 'new' => true];
         }
 
+        public function find(string $siteKey, string $visitor, DateTimeInterface $at, int $timeout): ?string
+        {
+            return null;
+        }
+
         public function purge(DateTimeInterface $now, int $timeout): int
         {
             return 0;
@@ -86,4 +91,15 @@ it('uses a bound store and falls back to the table for anything else', function 
 
     expect(Sessions::touch($this->visitor, 'shop', $this->t0))->toBe(['id' => 'xxxxxxxx', 'new' => true])
         ->and($fake->calls)->toBe([['shop', 1800]]);
+});
+
+it('finds the open session of a visitor without extending it', function () {
+    $first = Sessions::touch($this->visitor, 'default', $this->t0);
+    $before = Capsule::table('aa_sessions_live')->value('last_seen');
+
+    expect(Sessions::find($this->visitor, 'default', $this->t0->modify('+10 minutes')))->toBe($first['id'])
+        ->and(Capsule::table('aa_sessions_live')->value('last_seen'))->toBe($before)
+        ->and(Sessions::find($this->visitor, 'default', $this->t0->modify('+31 minutes')))->toBeNull()
+        ->and(Sessions::find($this->visitor, 'shop', $this->t0))->toBeNull()
+        ->and(Sessions::find(null))->toBeNull();
 });

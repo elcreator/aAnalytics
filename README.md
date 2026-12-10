@@ -75,7 +75,7 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 
 ## The beacon
 
-`e.js` (under 1.5 KB gzipped, no dependencies, no cookies or storage) sends a pageview and, when the tab is hidden or
+`e.js` (under 2 KB gzipped, no dependencies, no cookies or storage) sends a pageview and, when the tab is hidden or
 closed, the visible time and the deepest scroll. It is added to every HTML page automatically. With `beacon.inject`
 off, or on pages the CMS events do not reach, place it yourself:
 
@@ -85,6 +85,35 @@ off, or on pages the CMS events do not reach, place it yourself:
 - PHP: `echo \Elcreator\aAnalytics\Capture\Beacon::tag();`
 
 The page keeps a single tag either way. Click ids such as `gclid` are sent as present or absent, never with their value.
+
+## Events, goals and funnels
+
+Page scripts send events with `aa('event', name, {props}, value)`, for example
+`aa('event', 'cta.click', {place: 'hero'})`. The tag comes with a one-line inline stub that queues calls made before
+`e.js` has loaded: the injector puts it before `</head>` (`beacon.stub`; turn it off under a strict CSP). With
+`beacon.inject` off, print `Elcreator\aAnalytics\Capture\Beacon::STUB` in the head yourself. Names are `[A-Za-z0-9_.:-]` (up to 64 characters),
+props a flat map (up to 20 keys; keys that look sensitive keep the key and lose the value), the value a number.
+
+`e.js` also reports, without any markup:
+
+- `download`: clicks on links to the extensions in `events.downloads` (`pdf`, `zip`, `docx`, ...), also for files
+  that nginx serves directly. Props: the link path (the host for other sites), never the query, and the extension.
+  Repeated downloads of one file by one visitor within `events.download_window` (30 minutes) count once, and
+  `events.download_signal` (5) downloads inside the window raise a `download_repeat` security signal.
+- `outbound`: clicks on links to other hosts (host and path only).
+- `mailto` and `tel`: the click only, never the address or number.
+- `form`: submits of forms with a `data-aa-form` attribute (`<form data-aa-form="contact">`); only that value is sent.
+
+`events.auto` off keeps only downloads; an empty `events.downloads` turns those off.
+
+**Goals** come from the `goals` config key or the manager's **Goals** tab: a pageview by path pattern (`/thanks/*`),
+document id or template id (counted once per session), or an event or server event by name with a props filter
+(`form=contact`, `plan=*`), counted every time, with the event's value or a fixed one. **Funnels** (`funnels` config
+key) are ordered steps, goal keys or inline rules, within one session or a number of seconds per visitor; the Goals tab
+shows how many sessions reached each step, step-to-step conversion and drop-off. Funnels are computed from the raw data
+(so at most `retention.raw_days` back) and cached for `funnel_cache` seconds. Goal counts are kept in the daily rollups.
+Adding or deleting a goal on the Goals tab makes the next rollup pass recount every day whose raw data is still kept;
+a goal changed in the config is counted from the next recomputed days on (yesterday and today).
 
 ## Privacy
 
@@ -117,7 +146,7 @@ the raw hits of the last 30 minutes.
 **Modules → Analytics** (permission `aanalytics`) shows visitors, pageviews, sessions, average engaged time and bounce
 rate for a period (today, 7, 30 or 90 days, or any range up to a year) compared with the period before, a daily chart,
 top pages, sources, channels (direct, organic, paid, social, email, referral, internal) by first and last touch, UTM
-campaigns, entry and exit pages, scroll depth, devices, browsers and countries, and the last 30 minutes. The **Content**
+campaigns, entry and exit pages, scroll depth, devices, browsers and countries, and the last 30 minutes. The **Goals** tab lists goals with conversions, visitors, rate and value, and the configured funnels. The **Content**
 tab groups pageviews by document, parent, template or TV value (for example all posters) and walks the document tree
 with totals per section; a renamed alias keeps its history, because hits store the document id. Annotations ("newsletter sent") mark days
 on the chart; adding and deleting them needs `aanalytics_manage`. The page is plain HTML and needs no JavaScript; on a
@@ -142,6 +171,14 @@ it through a container binding and string-named events with array payloads:
   `actorScore()` read the numbers.
 - `event('aAnalytics.Track', [['name' => 'order.paid', 'props' => ['plan' => 'pro'], 'value' => 49.5]])` records a
   server-side event (pass the payload wrapped in an array: Laravel spreads the outer array into arguments).
+- sCommerce (string events): `sCommerce.OrderCreated` becomes the event `scommerce.order` and
+  `sCommerce.OrderPaymentStatusChanged` the event `scommerce.payment` (with the order total as value, the order id,
+  currency and status as props) for server goals.
+- aSocial: `OnSocialAuthLogin`, `OnSocialAuthLink` and `OnSocialAuthEmailVerified` become `asocial.login`,
+  `asocial.link` and `asocial.email_verified` with the provider.
+- aFina: `afina.WebhookRejected` and `afina.PaymentAttemptRefused` become security signals;
+  `Integrations\AFina::consume()` maps outbox messages (`PaymentCaptured` adds value, `PaymentRefunded` lowers it,
+  `PaymentFailed` is a signal).
 - From aCloudflare: `aCloudflare.CollectBypass` gets the collector and script paths, `aCloudflare.Purged` becomes a
   chart annotation, `aCloudflare.IpActioned` marks the actor as handled at the edge.
 - Without aCloudflare everything works: the country comes from GeoIP (when configured), server hits count as usual,
