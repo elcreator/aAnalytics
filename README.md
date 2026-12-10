@@ -49,7 +49,12 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | Key | Default | Meaning |
 |---|---|---|
 | `collector_path` | `/_e` | where the beacon posts; deliberately neutral so blocklists leave it alone |
-| `script_path` | `/assets/e.js` | URL of the beacon script |
+| `script_path` | `/assets/e.js` | URL of the beacon script, served by the CMS when the web server passes the request on. nginx with the core's `ng.inx` does; the stock Apache `.htaccess` never rewrites `assets/`, so there use a path outside `assets/`, `js/`, `css/` and `images/` (such as `/e.js`), or copy `resources/js/e.js` to the configured path |
+| `beacon.inject` | `true` | add the beacon tag before `</body>` of every HTML page |
+| `beacon.skip_managers` | `true` | do not count signed-in managers |
+| `beacon.spa` | `false` | count history API navigations as pageviews (single-page apps) |
+| `server_hits.enable`, `server_hits.sample` | `true`, `1.0` | record a server-side hit per page request (no-JS clients, bots), and the share recorded on busy sites |
+| `not_found` | `true` | record real 404s (checked at the end of the request, so redirects by other packages are not counted) |
 | `collector.max_bytes`, `collector.max_items` | `8192`, `20` | largest beacon body accepted, and the most items in one beacon |
 | `collector.rate_limit` | `120` | beacons per minute per client IP (APCu when enabled, else per-process memory); `0` turns it off |
 | `collector.hosts` | `[]` | extra hosts whose pages may send beacons (the request's own host and `site_url` always may) |
@@ -64,6 +69,19 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | `ip.trusted_proxies` | `[]` | IPs or CIDRs of your own reverse proxies whose `X-Forwarded-For` is believed |
 | `security.mode` | `observe` | `observe`, `suggest` or `respond` |
 | `queue.driver` | `auto` | `auto` (sTask when installed, else the CMS task queue), `system` or `stask` |
+
+## The beacon
+
+`e.js` (under 1.5 KB gzipped, no dependencies, no cookies or storage) sends a pageview and, when the tab is hidden or
+closed, the visible time and the deepest scroll. It is added to every HTML page automatically. With `beacon.inject`
+off, or on pages the CMS events do not reach, place it yourself:
+
+- snippet: `[[aaBeacon]]` (or `[[aaBeacon? &id=`12`]]`)
+- Blade: `@aaBeacon` (or `@aaBeacon($id)`)
+- Latte with aLatteX: `{aaBeacon}` (or `{aaBeacon(12)}`)
+- PHP: `echo \Elcreator\aAnalytics\Capture\Beacon::tag();`
+
+The page keeps a single tag either way. Click ids such as `gclid` are sent as present or absent, never with their value.
 
 ## Privacy
 

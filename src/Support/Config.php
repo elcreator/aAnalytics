@@ -83,6 +83,39 @@ final class Config
         return (bool) static::get('collector.require_origin', true);
     }
 
+    public static function beaconInject(): bool
+    {
+        return (bool) static::get('beacon.inject', true);
+    }
+
+    public static function beaconSkipManagers(): bool
+    {
+        return (bool) static::get('beacon.skip_managers', true);
+    }
+
+    public static function beaconSpa(): bool
+    {
+        return (bool) static::get('beacon.spa', false);
+    }
+
+    public static function serverHitsEnabled(): bool
+    {
+        return (bool) static::get('server_hits.enable', true);
+    }
+
+    /** Share of document requests recorded as server hits, clamped to 0..1. */
+    public static function serverHitSample(): float
+    {
+        $value = static::get('server_hits.sample', 1.0);
+
+        return is_numeric($value) ? max(0.0, min(1.0, (float) $value)) : 1.0;
+    }
+
+    public static function notFoundEnabled(): bool
+    {
+        return (bool) static::get('not_found', true);
+    }
+
     public static function geoipDatabase(): string
     {
         return trim((string) static::get('geoip.database', ''));

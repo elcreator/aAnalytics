@@ -23,6 +23,28 @@ return [
         'require_origin' => true,
     ],
 
+    'beacon' => [
+        // Add the e.js tag before </body> of HTML documents (OnWebPagePrerender). Off: place
+        // [[aaBeacon]], @aaBeacon or {aaBeacon} in the layout yourself.
+        'inject' => true,
+        // Signed-in managers are not counted: the tag is left out (or taken out) for them.
+        'skip_managers' => true,
+        // Count history API navigations (pushState, popstate) as pageviews: single-page apps.
+        'spa' => false,
+    ],
+
+    // A source=server hit per document request (OnWebPageInit), for no-JS clients and bot analysis.
+    // Never counted as a pageview: the beacon is the source of truth for humans.
+    'server_hits' => [
+        'enable' => true,
+        // Share of document requests recorded, 0..1, for busy sites. 404s are never sampled.
+        'sample' => 1.0,
+    ],
+
+    // Record real 404s: checked at the end of the request, so routers on OnPageNotFound
+    // (sSeo redirects, sCommerce product URLs) that answer 200 or 301 are not counted.
+    'not_found' => true,
+
     // Country lookup without aCloudflare: path to a MaxMind GeoLite2/GeoIP2 Country database
     // (needs geoip2/geoip2). Empty means no lookup.
     'geoip' => [

@@ -2,9 +2,13 @@
 
 namespace Elcreator\aAnalytics;
 
+use Elcreator\aAnalytics\Capture\Beacon;
+use Elcreator\aAnalytics\Capture\LatteExtension;
+use Elcreator\aAnalytics\Capture\Listeners;
 use Elcreator\aAnalytics\Console\SaltCommand;
 use Elcreator\aAnalytics\Console\Schedules;
 use Elcreator\aAnalytics\Http\CollectController;
+use Elcreator\aAnalytics\Http\ScriptController;
 use Elcreator\aAnalytics\Queue\STaskQueue;
 use Elcreator\aAnalytics\Queue\SystemQueue;
 use Elcreator\aAnalytics\Queue\SystemTaskHandler;
@@ -23,6 +27,9 @@ class aAnalyticsServiceProvider extends ServiceProvider
     public const NAME = 'aAnalytics';
 
     public const MODULE_ICON = 'fa fa-chart-line';
+
+    /** aLatteX's engine, by name: a soft integration. */
+    public const LATTE_ENGINE = 'Elcreator\\aLatteX\\LattexEngine';
 
     public function register(): void
     {
@@ -50,6 +57,8 @@ class aAnalyticsServiceProvider extends ServiceProvider
         $this->registerManagerModule();
 
         $this->registerCollector();
+
+        $this->registerCapture();
     }
 
     /**
@@ -106,6 +115,74 @@ class aAnalyticsServiceProvider extends ServiceProvider
         }
 
         CollectController::register($this->app['router']);
+    }
+
+    /**
+     * The beacon tag and server-side capture, front end only: event listeners, the script route,
+     * the `aaBeacon` snippet, Blade directive and Latte tag.
+     */
+    protected function registerCapture(): void
+    {
+        if ($this->inBackend()) {
+            return;
+        }
+
+        if ($this->app->bound('router')) {
+            ScriptController::register($this->app['router']);
+        }
+
+        if ($this->app->bound('events')) {
+            Listeners::register($this->app['events']);
+        }
+
+        if (method_exists($this->app, 'addSnippet')) {
+            $this->app->addSnippet('aaBeacon', static function ($params = []): string {
+                $id = is_array($params) && isset($params['id']) && is_numeric($params['id']) ? (int) $params['id'] : null;
+
+                return Beacon::tag($id);
+            }, '');
+        }
+
+        $this->whenResolved('blade.compiler', static function ($blade): void {
+            if (is_object($blade) && method_exists($blade, 'directive')) {
+                $blade->directive('aaBeacon', static fn ($expression) => '<?php echo \\' . Beacon::class . '::tag(' . (trim((string) $expression) !== '' ? '(int) (' . $expression . ')' : '') . '); ?>');
+            }
+        });
+
+        if (class_exists(self::LATTE_ENGINE) && class_exists(LatteExtension::class)) {
+            $this->whenResolved(self::LATTE_ENGINE, static function ($engine): void {
+                if (is_object($engine) && method_exists($engine, 'addExtension')) {
+                    $engine->addExtension(new LatteExtension());
+                }
+            });
+        }
+    }
+
+    /**
+     * Run `$attach` on a service now if it is already built, else when it is: Blade and Latte
+     * take directives and extensions only before they compile.
+     */
+    protected function whenResolved(string $abstract, \Closure $attach): void
+    {
+        $guarded = static function ($service) use ($attach): void {
+            try {
+                $attach($service);
+            } catch (\Throwable) {
+                // A template engine we cannot extend simply lacks the helper.
+            }
+        };
+
+        try {
+            if ($this->app->resolved($abstract)) {
+                $guarded($this->app->make($abstract));
+
+                return;
+            }
+
+            $this->app->afterResolving($abstract, $guarded);
+        } catch (\Throwable) {
+            // Same: no helper.
+        }
     }
 
     /** Console and manager requests only: never a cost on the front end. */
