@@ -15,6 +15,15 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration {
     public function up(): void
     {
+        // Site totals per day: visitors cannot be summed from the dimension rows (one visitor, many pages).
+        $this->create('totals', function (Blueprint $table) {
+            $table->unsignedInteger('views')->default(0);
+            $table->unsignedInteger('visitors')->default(0);
+            $table->unsignedInteger('sessions')->default(0);
+            $table->unsignedInteger('bounces')->default(0);
+            $table->unsignedBigInteger('engaged_ms')->default(0);
+        }, []);
+
         $this->create('pages', function (Blueprint $table) {
             $table->unsignedInteger('doc_id')->default(0);
             $table->string('path', 1024)->default('');
@@ -98,7 +107,7 @@ return new class extends Migration {
 
     public function down(): void
     {
-        foreach (['pages', 'sources', 'devices', 'geo', 'events', 'goals', 'vitals', 'bots', 'security'] as $name) {
+        foreach (['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals', 'vitals', 'bots', 'security'] as $name) {
             Schema::dropIfExists('aa_' . $name . '_daily');
         }
     }

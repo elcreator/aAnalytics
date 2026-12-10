@@ -102,7 +102,13 @@ function aanalyticsMigrate(string $direction = 'up'): void
  */
 function aanalyticsRunCommand(string $name, array $arguments = []): array
 {
-    $classes = ['aa:salt' => Elcreator\aAnalytics\Console\SaltCommand::class];
+    $classes = [
+        'aa:salt' => Elcreator\aAnalytics\Console\SaltCommand::class,
+        'aa:rollup' => Elcreator\aAnalytics\Console\RollupCommand::class,
+        'aa:prune' => Elcreator\aAnalytics\Console\PruneCommand::class,
+        'aa:partitions' => Elcreator\aAnalytics\Console\PartitionsCommand::class,
+        'aa:erase' => Elcreator\aAnalytics\Console\EraseCommand::class,
+    ];
     $command = new $classes[$name]();
     $command->setLaravel(Illuminate\Container\Container::getInstance());
 

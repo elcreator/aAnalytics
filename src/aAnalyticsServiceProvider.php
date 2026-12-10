@@ -5,13 +5,20 @@ namespace Elcreator\aAnalytics;
 use Elcreator\aAnalytics\Capture\Beacon;
 use Elcreator\aAnalytics\Capture\LatteExtension;
 use Elcreator\aAnalytics\Capture\Listeners;
+use Elcreator\aAnalytics\Console\EraseCommand;
+use Elcreator\aAnalytics\Console\PartitionsCommand;
+use Elcreator\aAnalytics\Console\PruneCommand;
+use Elcreator\aAnalytics\Console\RollupCommand;
 use Elcreator\aAnalytics\Console\SaltCommand;
 use Elcreator\aAnalytics\Console\Schedules;
 use Elcreator\aAnalytics\Http\CollectController;
 use Elcreator\aAnalytics\Http\ScriptController;
+use Elcreator\aAnalytics\Queue\Jobs;
 use Elcreator\aAnalytics\Queue\STaskQueue;
 use Elcreator\aAnalytics\Queue\SystemQueue;
 use Elcreator\aAnalytics\Queue\SystemTaskHandler;
+use Elcreator\aAnalytics\Retention\PruneJob;
+use Elcreator\aAnalytics\Rollup\RollupJob;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Permissions;
 use EvolutionCMS\ServiceProvider;
@@ -37,6 +44,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(dirname(__DIR__) . '/config/aAnalytics.php', Config::KEY);
 
         $this->registerTaskType();
+        $this->registerJobs();
     }
 
     public function boot(): void
@@ -80,6 +88,16 @@ class aAnalyticsServiceProvider extends ServiceProvider
         ]);
     }
 
+    /** Before any boot: a worker resolves and runs a queued job without booting the module. */
+    protected function registerJobs(): void
+    {
+        foreach ([RollupJob::NAME => RollupJob::class, PruneJob::NAME => PruneJob::class] as $name => $class) {
+            if (!Jobs::has($name)) {
+                Jobs::register($name, $class);
+            }
+        }
+    }
+
     /**
      * Commands exist only in a console; the schedule entry is added whenever the scheduler is
      * resolved, with a guard against a second entry.
@@ -87,10 +105,13 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);
+        Schedules::cron($this->app, RollupCommand::NAME, RollupCommand::CRON);
+        Schedules::cron($this->app, PartitionsCommand::NAME, PartitionsCommand::CRON);
+        Schedules::cron($this->app, PruneCommand::NAME, PruneCommand::CRON);
     }
 
     /** `registerRoutingModule()` refuses outside the backend, so the routes exist only in the manager. */
