@@ -16,28 +16,33 @@ responders. Observe-only by default.
 ```
 config/aAnalytics.php        merged under cms.settings.aAnalytics (Support\Config::KEY)
 database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 state (actors, evidence, annotations,
-                             salts, sessions_live, identities, goals, rollup_state, beacons), 000003 aa_*_daily rollups
-                             (incl. aa_totals_daily), 000004 permissions
+                             salts, sessions_live, identities, goals, bot_checks, rollup_state, beacons), 000003
+                             aa_*_daily rollups (incl. aa_totals_daily, aa_bot_pages_daily), 000004 permissions
 lang/en/global.php           the only locale; edited by hand
 views/                       page.blade.php (the manager page: server-rendered, no JS, evo-ui theme when present;
-                             tabs overview, content, goals, doctor), document.blade.php (document form tab), denied.blade.php
+                             tabs overview, content, goals, bots, doctor), document.blade.php (document form tab), denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
+resources/bots.php           bundled known-bot list [name, class, regex, verify domains] (MIT, own work; Classify\Bots)
 resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 2048 bytes gzip -9 (test)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + `aanalytics.signals`. boot(): migrations,
                              lang, views, contract + conversion listeners (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
                              Blade directive, Latte extension
 src/Capture/                 Beacon (the one tag renderer), Injector, Listeners (OnWebPagePrerender, OnWebPageInit,
                              OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
-src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag), Channel (classifier),
+src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot class/name via Classify\Bots), Channel (classifier),
                              OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter,
                              DownloadGuard (download_repeat signal, in the deferred flush)
+src/Classify/                Bots (UA list -> class/name, headless hint bits), BotClaims (flush-time: cached result or a
+                             `bot_claim` signal), Verification (aa:verify-bots: rDNS + forward, aa_bot_checks cache,
+                             back-fill, `bot_impersonation`), Resolver (+ DnsResolver, binding `aanalytics.resolver`),
+                             VerifyJob (`verify-bots`)
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
                              PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
-                             ReportCommand (aa:report), Schedules
+                             ReportCommand (aa:report), VerifyBotsCommand (aa:verify-bots), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
-src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /doctor;
+src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /bots.json, /doctor;
                              POST /annotations, /annotations/{id}/delete, /goals, /goals/{id}/delete
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
                              (OnManagerWelcomeHome); DocumentPanel (OnDocFormRender tab)
@@ -52,7 +57,7 @@ src/Doctor/                  Doctor (read-only checks, shared by aa:doctor and t
 src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
 src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
                              Annotations (aa_annotations, kind `note`), Content (by document/parent/template/TV, tree),
-                             DocumentStats (the document tab's data)
+                             DocumentStats (the document tab's data), BotTraffic (the Bots tab, edgeStats())
 src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
 src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
                              -> dirty days -> replace), RollupJob (`rollup`)
@@ -63,7 +68,7 @@ src/Support/                 Config, Lang, Permissions, Manager (evo-ui detectio
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
 
-Planned directories (`Classify`, `Security`, `Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
+Planned directories (`Security`, `Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
 
 ## Facts and traps
 
@@ -125,6 +130,27 @@ Planned directories (`Classify`, `Security`, `Mcp`, `Gateway`) are created by th
   (purged hourly); a session is credited to the source of its first pageview. Day totals live in
   `aa_totals_daily`: never sum `visitors` across dimension rows. Summing daily visitors over days is correct (the
   hash rotates daily).
+- **Bots** (`Classify\Bots`): classes search, seo, ai, social, monitor, feed, library, headless, other (generic
+  `bot/`, `crawl`, `spider`, ... for unlisted UAs; an empty UA is library) and `no-js` (rollup only). `aa_hits` keeps
+  `is_bot`, `bot_kind` (= class), `bot_name`, `bot_check` ('' | ok | fail). Beacon `h` bits (1 webdriver, 2 no
+  languages, 4 zero screen): webdriver alone or 2+4 make the pageview a headless bot; one weak hint never does. A bot
+  beacon's `ev`/`vi` items are dropped in `Collector`, so events, goals, funnels and vitals are human-only like
+  pageviews. Managers (with `beacon.skip_managers`) get no server hit and no 404 row either, else they would all be no-js.
+- **Bot verification**: hits never hold an IP, so `BotClaims` (in `Buffer::flush()` after `DownloadGuard`) either
+  stamps `bot_check` from `aa_bot_checks` (key = `Ip::actorKey()` hex, fresh for `bots.verify_days`) or writes one
+  `bot_claim` signal per IP + visitor + day (detail `{bot, visitor hex}`). `aa:verify-bots` (*/10, `--limit`) reads
+  claims of the last 2 days, checks uncached IPs (`Verification::check()`: PTR, suffix on a label boundary, forward
+  A/AAAA must contain the IP; a lookup error is null = retry, never fail), caches, sets `aa_actors.verified_bot` on an
+  existing actor, writes `bot_impersonation` (severity 3) on a fresh fail, and back-fills `bot_check` on that visitor's
+  hits of the day by the hash in the claim. DNS only in that command (bind `aanalytics.resolver` to swap it; tests
+  pass a fake `Resolver`). `aa_bot_checks` is pruned with the security rows.
+- **Bot rollups** (`Rollup\Day::bots()`): `aa_bots_daily` (bot_kind, bot_name, bot_check; hits, visitors) from every
+  `is_bot` hit of any source, `aa_bot_pages_daily` (doc_id, path; hits, ai_hits). `no-js` = server hit, not a bot,
+  browser not ''/Other, with a visitor hash, and no beacon row (any) of that visitor within `bots.nojs_window` seconds
+  either side; undecided until the window is over, skipped on a site-day without beacons. Server hits are not
+  scaled by the sample rate. The Bots tab compares human pageviews with aCloudflare's `edgeStats()['page_views']`
+  (whole local days, `[from 00:00, to+1 00:00)`, the manager request host) and links to aCloudflare's module
+  (`Manager::siblingModuleUrl('aCloudflare')`) when `Contract\Edge::get()` is usable.
 - **Channels** (`Collect\Channel::classify()`, at collection time, stored in `aa_hits.channel`): click id / paid
   medium -> paid; email/social/organic/referral `utm_medium`; own host, `channels.internal`, `collector.hosts` ->
   internal; webmail before search engines before social hosts; any other referrer -> referral; no referrer: a
@@ -174,7 +200,8 @@ Planned directories (`Classify`, `Security`, `Mcp`, `Gateway`) are created by th
   (`aa_signals`, `aa_actor_evidence`) use `retention.security_days`; `aa_beacons` keeps 2 days. Partitions are
   dropped only where they exist; a batched DELETE by key always follows.
 - **Binary columns.** `binary(name, 8, true)` gives BINARY(8) on MySQL and BLOB on SQLite. IPs are
-  `inet_pton()`-packed VARBINARY(16). Raw IPs appear only in `aa_signals`, and a test enforces this.
+  `inet_pton()`-packed VARBINARY(16). Packed IPs appear only in `aa_signals` (a test enforces no `ip` column elsewhere); `aa_actors.key` and
+  `aa_bot_checks.actor_key` hold IPs as hex, so both are security data (pruned or to be pruned like `aa_signals`).
 - **Index names** are explicit (`{prefix}{table}_{suffix}`) and at most 48 characters without the prefix, enforced by
   a test.
 - **Translations outside a request** go through `Support\Lang::get()`, which falls back to `lang/en`. Never call
@@ -197,11 +224,11 @@ Planned directories (`Classify`, `Security`, `Mcp`, `Gateway`) are created by th
 - **Never log secrets.** Login hooks carry plaintext passwords, so their payloads are never stored. Query strings
   pass `Support\Redactor` (names matched by whole word: `access_token` yes, `postcode` no), and request bodies are
   never stored.
-- **Manager module**: one server-rendered Blade page (tabs overview, content, goals, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
+- **Manager module**: one server-rendered Blade page (tabs overview, content, goals, bots, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
   `$t` closure (`Lang::get`), never `__()`, and the controller resolves `view` from the container (no `view()` /
   `response()` helpers). Reading needs `aanalytics`; annotations, goals and the doctor need `aanalytics_manage`.
   `ManagerController::base()` strips a fixed list of route suffixes: add every new route to it; `answer()` keeps `tab`
-  (content, goals) and `notice()` is a whitelist. POSTs check
+  (content, goals, bots) and `notice()` is a whitelist. POSTs check
   the permission first, then `Http\Csrf` (`$_SESSION['_token']`, `_token` field or `X-CSRF-TOKEN`), and answer 303
   back to the page (JSON when the client wants JSON). The `site` parameter is accepted only when that key has rollups.
   URLs come from the request path (`/manager/modules/<md5('aAnalytics')>`), never hardcoded.

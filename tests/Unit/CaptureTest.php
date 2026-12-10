@@ -311,6 +311,18 @@ it('serves e.js on a bare GET route with long caching for the current version an
 
 // --- server hits and 404 ---
 
+it('records no server hit for a signed-in manager, who gets no beacon either', function () {
+    aanalyticsPageRequest();
+    aanalyticsResponds(200);
+    AanalyticsTestCore::$manager = 1;
+    evo()->documentIdentifier = 12;
+
+    $this->events->dispatch('evolution.OnWebPageInit', [[]]);
+    aanalyticsRunDeferred();
+
+    expect(Capsule::table('aa_hits')->count())->toBe(0);
+});
+
 it('records one source=server hit after the response, with no query before it', function () {
     aanalyticsPageRequest();
     aanalyticsResponds(200);

@@ -209,6 +209,24 @@ final class Query
     }
 
     /**
+     * Bot traffic (beacon, server and security hits flagged as bots, plus `no-js` visitors).
+     *
+     * @param list<string> $by any of bot_kind, bot_name, bot_check (all three by default)
+     * @param string|null $kind only this class
+     * @return list<array<string, int|string>> the chosen dimensions with hits and visitors
+     */
+    public function bots(string $from, string $to, array $by = [], int $limit = 20, ?string $kind = null): array
+    {
+        return $this->top('bots', $from, $to, ['hits', 'visitors'], $limit, $by, $kind === null ? null : static fn ($q) => $q->where('bot_kind', $kind));
+    }
+
+    /** @return list<array{doc_id: int, path: string, hits: int, ai_hits: int}> pages ordered by bot hits */
+    public function botPages(string $from, string $to, int $limit = 20): array
+    {
+        return $this->top('bot_pages', $from, $to, ['hits', 'ai_hits'], $limit);
+    }
+
+    /**
      * The last `$minutes` straight from `aa_hits`, with the rollups' pageview filter.
      *
      * @return array{views: int, visitors: int, pages: list<array{doc_id: int, path: string, views: int}>}

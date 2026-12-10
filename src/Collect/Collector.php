@@ -33,7 +33,7 @@ final class Collector
             }
         }
 
-        $context = Enricher::context($request, $ip, $hints);
+        $context = Enricher::context($request, $ip, $hints + ['headless' => $payload->headless]);
         $siteKey = SiteKey::current();
         $ts = Carbon::now()->format('Y-m-d H:i:s');
         $ownHost = strtolower($request->getHost());
@@ -41,6 +41,11 @@ final class Collector
         $count = 0;
 
         foreach ($payload->items as $item) {
+            // Bots keep their hits (for the Bots report) but never reach events, goals, funnels or vitals.
+            if ($context['is_bot'] && in_array($item['kind'], [BeaconPayload::EVENT, BeaconPayload::VITAL], true)) {
+                continue;
+            }
+
             $row = match ($item['kind']) {
                 BeaconPayload::PAGEVIEW => self::hit($item, $context, $ownHost, $lang),
                 BeaconPayload::ENGAGEMENT => ['engaged_ms' => $item['engaged_ms'], 'scroll_pct' => $item['scroll_pct']],
@@ -111,6 +116,8 @@ final class Collector
             'screen_class' => $screen,
             'is_bot' => $context['is_bot'],
             'bot_kind' => $context['bot_kind'],
+            'bot_name' => BeaconPayload::string($context['bot_name'] ?? '', 64),
+            'bot_check' => '',
             'engaged_ms' => 0,
             'scroll_pct' => 0,
         ];

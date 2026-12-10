@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\DB;
  * - aa_hits, aa_events, aa_vitals: `retention.raw_days`. Hits and events are never pruned past
  *   the day of the last rollup pass, so nothing is deleted before it was rolled up (and no
  *   half-pruned day is ever recomputed into a wrong rollup; see {@see Runner::floor()}).
- * - aa_signals and aa_actor_evidence (raw IPs, evidence about them): `retention.security_days`.
+ * - aa_signals, aa_actor_evidence and aa_bot_checks (raw IPs, evidence about them):
+ *   `retention.security_days`.
  * - aa_beacons (retry claims): a couple of days; a retry never comes later than that.
  *
  * Partitioned tables drop whole partitions first; a batched DELETE by id then removes whatever
@@ -45,6 +46,7 @@ final class Pruner
             'aa_vitals' => [$raw, 'id'],
             'aa_signals' => [$security, 'id'],
             'aa_actor_evidence' => [$security, 'id'],
+            'aa_bot_checks' => [$security, 'actor_key'],
             'aa_beacons' => [self::shift($today, -self::CLAIM_DAYS), 'beacon'],
         ];
 

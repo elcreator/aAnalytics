@@ -96,12 +96,22 @@ return new class extends Migration {
             $table->unsignedInteger('poor')->default(0);
         }, ['metric']);
 
+        // Every hit flagged as a bot (beacon, server and security rows), plus `no-js` visitors.
         $this->create('bots', function (Blueprint $table) {
             $table->string('bot_kind', 32)->default('');
             $table->string('bot_name', 64)->default('');
-            $table->boolean('verified')->default(false);
+            $table->string('bot_check', 8)->default('');
             $table->unsignedInteger('hits')->default(0);
+            $table->unsignedInteger('visitors')->default(0);
         }, ['bot_kind']);
+
+        // Bot hits per page: the most scraped pages.
+        $this->create('bot_pages', function (Blueprint $table) {
+            $table->unsignedInteger('doc_id')->default(0);
+            $table->string('path', 1024)->default('');
+            $table->unsignedInteger('hits')->default(0);
+            $table->unsignedInteger('ai_hits')->default(0);
+        }, ['doc_id']);
 
         $this->create('security', function (Blueprint $table) {
             $table->string('kind', 48)->default('');
@@ -114,7 +124,7 @@ return new class extends Migration {
 
     public function down(): void
     {
-        foreach (['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals', 'vitals', 'bots', 'security'] as $name) {
+        foreach (['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals', 'vitals', 'bots', 'bot_pages', 'security'] as $name) {
             Schema::dropIfExists('aa_' . $name . '_daily');
         }
     }

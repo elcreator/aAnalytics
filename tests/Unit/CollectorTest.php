@@ -260,7 +260,8 @@ it('flags a declared bot on the hit and its session', function () {
     $hit = Capsule::table('aa_hits')->first();
 
     expect((bool) $hit->is_bot)->toBeTrue()
-        ->and($hit->bot_kind)->toBe('crawler')
+        ->and($hit->bot_kind)->toBe('search')
+        ->and($hit->bot_name)->toBe('Googlebot')
         ->and($hit->device)->toBe('bot')
         ->and((bool) Capsule::table('aa_sessions_live')->value('is_bot'))->toBeTrue();
 });

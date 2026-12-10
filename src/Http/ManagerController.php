@@ -6,6 +6,7 @@ use Elcreator\aAnalytics\Doctor\Doctor;
 use Elcreator\aAnalytics\Goals\Funnels;
 use Elcreator\aAnalytics\Goals\Goals;
 use Elcreator\aAnalytics\Reports\Annotations;
+use Elcreator\aAnalytics\Reports\BotTraffic;
 use Elcreator\aAnalytics\Reports\Chart;
 use Elcreator\aAnalytics\Reports\Content;
 use Elcreator\aAnalytics\Reports\Overview;
@@ -26,7 +27,7 @@ use Symfony\Component\HttpFoundation\Response as BaseResponse;
 /**
  * The manager module. One server-rendered page (works without evo-ui and without JavaScript);
  * state changes are plain POST forms with the CSRF token, answered by a 303 back to the page.
- * Reading needs `aanalytics`; annotations, goals and the doctor need `aanalytics_manage`.
+ * Reading (overview, content, goals, bots) needs `aanalytics`; annotations, goals and the doctor need `aanalytics_manage`.
  *
  * Never `response()` or `view()`: the CMS helpers need a booted container.
  */
@@ -46,11 +47,13 @@ final class ManagerController
             $manage && $wanted === 'doctor' => 'doctor',
             $wanted === 'content' => 'content',
             $wanted === 'goals' => 'goals',
+            $wanted === 'bots' => 'bots',
             default => 'overview',
         };
         $overview = null;
         $content = null;
         $goals = null;
+        $bots = null;
         $sites = [];
         $notice = self::notice($request);
 
@@ -62,6 +65,7 @@ final class ManagerController
                 $overview = Overview::build($query, $period);
                 $content = $tab === 'content' ? self::contentData($request, $query, $period) : null;
                 $goals = $tab === 'goals' ? self::goalsData($query, $period) : null;
+                $bots = $tab === 'bots' ? BotTraffic::build($query, $period, $request->getHost()) : null;
             } catch (\Throwable) {
                 // Missing tables (migrations not run): the doctor says why; a viewer gets a short note.
                 $notice = ['kind' => 'error', 'text' => Lang::get('not_set_up')];
@@ -76,6 +80,7 @@ final class ManagerController
             'o' => $overview,
             'c' => $content,
             'g' => $goals,
+            'b' => $bots,
             'goalTypes' => Goals::TYPES,
             'sites' => $sites,
             'presets' => array_keys(Period::PRESETS),
@@ -175,6 +180,19 @@ final class ManagerController
         }
 
         return ['sessions' => $sessions, 'goals' => $rows, 'funnels' => $funnels];
+    }
+
+    /** The Bots tab as JSON: by class, by bot, AI crawlers, most scraped pages, edge vs humans. */
+    public function bots(Request $request): JsonResponse
+    {
+        if (!self::may(Permissions::VIEW)) {
+            return self::fail('forbidden', 403);
+        }
+
+        $query = self::query($request);
+        $period = self::period($request);
+
+        return new JsonResponse(['ok' => true, 'site' => $query->siteKey(), 'period' => ['from' => $period->from, 'to' => $period->to]] + BotTraffic::build($query, $period, $request->getHost()));
     }
 
     public function storeGoal(Request $request): BaseResponse
@@ -285,7 +303,7 @@ final class ManagerController
             'from' => self::text($request, 'from'),
             'to' => self::text($request, 'to'),
             'site' => self::text($request, 'site'),
-            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals'], true) ? self::text($request, 'tab') : null,
+            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals', 'bots'], true) ? self::text($request, 'tab') : null,
             'notice' => $notice,
         ], static fn ($value) => $value !== null && $value !== '');
 
@@ -335,7 +353,7 @@ final class ManagerController
     {
         $path = rtrim($request->getBaseUrl() . $request->getPathInfo(), '/');
 
-        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|doctor)$#', '', $path);
+        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|bots\.json|doctor)$#', '', $path);
     }
 
     private static function may(string $permission): bool

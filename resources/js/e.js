@@ -9,6 +9,7 @@
     A = !s.hasAttribute('data-na'),
     dnt = n.doNotTrack == '1' || w.doNotTrack == '1',
     gpc = n.globalPrivacyControl === true,
+    hb = (n.webdriver ? 1 : 0) | ((n.languages || []).length ? 0 : 2) | (screen.width ? 0 : 4),
     pid, ms, since, top, sent, here, ref = d.referrer;
 
   function rid() {
@@ -19,11 +20,12 @@
     return r;
   }
 
-  // DNT/GPC policy is the server's; the flags go with every item.
+  // DNT/GPC policy is the server's; the flags (and headless bits) go with every item.
   function send(o) {
     o.id = rid();
     if (dnt) o.dnt = true;
     if (gpc) o.gpc = true;
+    if (hb) o.h = hb;
     var b = JSON.stringify(o);
     try {
       if (n.sendBeacon && n.sendBeacon(E, b)) return o.id;

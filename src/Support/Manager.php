@@ -94,6 +94,12 @@ final class Manager
         return self::managerUrl() . '/modules/' . md5(aAnalyticsServiceProvider::NAME) . ($path === '' ? '' : '/' . ltrim($path, '/'));
     }
 
+    /** Another routing module's page (same `modules/<md5 of its name>` rule), e.g. aCloudflare's. */
+    public static function siblingModuleUrl(string $name, string $path = ''): string
+    {
+        return self::managerUrl() . '/modules/' . md5($name) . ($path === '' ? '' : '/' . ltrim($path, '/'));
+    }
+
     /** `EVO_MANAGER_URL` under a request, the default manager directory otherwise. */
     private static function managerUrl(): string
     {

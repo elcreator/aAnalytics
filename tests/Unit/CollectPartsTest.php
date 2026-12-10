@@ -70,10 +70,10 @@ it('classifies user agents coarsely and flags declared bots', function () {
         ->and(Enricher::os($edge, '"macOS"'))->toBe('macOS')
         ->and(Enricher::device($edge, true))->toBe('mobile')
         ->and(Enricher::botKind($edge))->toBe('')
-        ->and(Enricher::botKind('Mozilla/5.0 (compatible; bingbot/2.0)'))->toBe('crawler')
+        ->and(Enricher::botKind('Mozilla/5.0 (compatible; bingbot/2.0)'))->toBe('search')
         ->and(Enricher::botKind('Mozilla/5.0 HeadlessChrome/120.0'))->toBe('headless')
-        ->and(Enricher::botKind('curl/8.4.0'))->toBe('tool')
-        ->and(Enricher::botKind(''))->toBe('tool');
+        ->and(Enricher::botKind('curl/8.4.0'))->toBe('library')
+        ->and(Enricher::botKind(''))->toBe('library');
 });
 
 it('assigns a placeholder channel', function () {

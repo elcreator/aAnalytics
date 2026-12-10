@@ -41,7 +41,8 @@ final class Listeners
     public static function onWebPageInit($params = []): void
     {
         try {
-            if (self::frontend()) {
+            // A manager gets no beacon tag, so a server hit would make every manager a no-js visitor.
+            if (self::frontend() && !(Config::beaconSkipManagers() && self::isManager())) {
                 ServerCapture::pageInit(self::request(), (int) (evo()->documentIdentifier ?? 0));
             }
         } catch (\Throwable) {
@@ -52,7 +53,7 @@ final class Listeners
     public static function onPageNotFound($params = []): void
     {
         try {
-            if (self::frontend()) {
+            if (self::frontend() && !(Config::beaconSkipManagers() && self::isManager())) {
                 ServerCapture::pageNotFound(self::request());
             }
         } catch (\Throwable) {

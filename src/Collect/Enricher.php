@@ -2,6 +2,7 @@
 
 namespace Elcreator\aAnalytics\Collect;
 
+use Elcreator\aAnalytics\Classify\Bots;
 use Elcreator\aAnalytics\Contract\Edge;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Ip;
@@ -9,32 +10,32 @@ use Elcreator\aAnalytics\Support\Redactor;
 use Illuminate\Http\Request;
 
 /**
- * What the collector adds to a beacon: country, a coarse UA class (device, browser, OS), a bot
- * flag and a traffic channel ({@see Channel}). Deliberately basic and cheap; the full UA parser,
- * bot list and verifier come with the `Classify` namespace.
+ * What the collector adds to a beacon: country, a coarse UA class (device, browser, OS), the bot
+ * class and name ({@see Bots}) and a traffic channel ({@see Channel}). Deliberately cheap.
  */
 final class Enricher
 {
     private const GEOIP_READER = 'GeoIp2\Database\Reader';
-
-    private const BOTS = [
-        'headless' => '/headless|phantomjs|selenium|puppeteer|playwright|lighthouse|pagespeed/i',
-        'tool' => '/curl|wget|python-requests|python-urllib|httpclient|okhttp|go-http-client|java\/|libwww|axios|node-fetch|guzzle/i',
-        'crawler' => '/bot\b|bot\/|crawl|spider|slurp|mediapartners|facebookexternalhit|bingpreview|feedfetcher|archiver/i',
-    ];
 
     private static mixed $geoip = null;
 
     /**
      * Per-request facts shared by every item of the beacon.
      *
-     * @param array{mobile?: bool|null, platform?: string} $hints client hints from the beacon
-     * @return array{country: string, device: string, browser: string, os: string, is_bot: bool, bot_kind: string}
+     * @param array{mobile?: bool|null, platform?: string, headless?: int} $hints client hints and headless bits from the beacon
+     * @return array{country: string, device: string, browser: string, os: string, is_bot: bool, bot_kind: string, bot_name: string, bot_verify: list<string>}
      */
     public static function context(Request $request, ?string $ip, array $hints = []): array
     {
         $ua = (string) $request->headers->get('User-Agent', '');
-        $botKind = self::botKind($ua);
+        $bot = Bots::classify($ua);
+        $headless = (int) ($hints['headless'] ?? 0);
+
+        if ($bot === null && Bots::headless($headless)) {
+            $bot = ['class' => Bots::HEADLESS, 'name' => Bots::hintName($headless), 'verify' => []];
+        }
+
+        $botKind = $bot['class'] ?? '';
 
         return [
             'country' => self::country($request, $ip),
@@ -43,6 +44,8 @@ final class Enricher
             'os' => self::os($ua, (string) ($hints['platform'] ?? '')),
             'is_bot' => $botKind !== '',
             'bot_kind' => $botKind,
+            'bot_name' => $bot['name'] ?? '',
+            'bot_verify' => $bot['verify'] ?? [],
         ];
     }
 
@@ -75,20 +78,10 @@ final class Enricher
         return preg_match('/^[A-Z]{2}$/', $code) === 1 && $code !== 'XX' ? $code : '';
     }
 
-    /** The bot family the UA admits to, or empty. An empty UA counts as a tool. */
+    /** The bot class the UA admits to ({@see Bots::classify()}), or empty. An empty UA is a library. */
     public static function botKind(string $ua): string
     {
-        if (trim($ua) === '') {
-            return 'tool';
-        }
-
-        foreach (self::BOTS as $kind => $pattern) {
-            if (preg_match($pattern, $ua) === 1) {
-                return $kind;
-            }
-        }
-
-        return '';
+        return Bots::classify($ua)['class'] ?? '';
     }
 
     public static function device(string $ua, ?bool $mobileHint = null): string

@@ -2,6 +2,7 @@
 
 namespace Elcreator\aAnalytics\Collect;
 
+use Elcreator\aAnalytics\Classify\BotClaims;
 use Elcreator\aAnalytics\Support\VisitorHash;
 use Illuminate\Support\Facades\Log;
 
@@ -35,7 +36,7 @@ final class Buffer
     }
 
     /**
-     * Hash, run the download guard, strip the IP and user agent, and hand the records to the writer. Failures are
+     * Hash, run the download guard and the bot claims, strip the IP and user agent, and hand the records to the writer. Failures are
      * swallowed: analytics must never break the request it rides on.
      */
     public static function flush(): int
@@ -52,6 +53,12 @@ final class Buffer
 
             try {
                 $records = array_merge($records, DownloadGuard::inspect($records));
+            } catch (\Throwable $e) {
+                self::report($e);
+            }
+
+            try {
+                $records = BotClaims::process($records);
             } catch (\Throwable $e) {
                 self::report($e);
             }

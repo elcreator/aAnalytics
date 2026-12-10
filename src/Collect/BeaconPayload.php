@@ -14,6 +14,8 @@ use Elcreator\aAnalytics\Support\Redactor;
  * - `id`  beacon id, 8-40 characters of `[A-Za-z0-9_-]`, random per item (retries reuse it)
  * - `k`   kind: `pv` pageview, `en` engagement, `ev` event, `vi` web vital
  * - `dnt`, `gpc` optional booleans read client-side (`navigator.doNotTrack`, `globalPrivacyControl`)
+ * - `h`   optional headless hint bits, sent only when non-zero: 1 navigator.webdriver, 2 no
+ *         navigator.languages, 4 zero-wide screen (see Classify\Bots); OR-ed over the items
  *
  * and, by kind:
  *
@@ -59,6 +61,7 @@ final class BeaconPayload
         public readonly array $items,
         public readonly bool $dnt,
         public readonly bool $gpc,
+        public readonly int $headless = 0,
     ) {
     }
 
@@ -89,6 +92,7 @@ final class BeaconPayload
         $ids = [];
         $dnt = false;
         $gpc = false;
+        $headless = 0;
 
         foreach ($list as $raw) {
             if (!is_array($raw)) {
@@ -97,6 +101,7 @@ final class BeaconPayload
 
             $dnt = $dnt || ($raw['dnt'] ?? false) === true;
             $gpc = $gpc || ($raw['gpc'] ?? false) === true;
+            $headless |= self::int($raw['h'] ?? 0, 0, 7);
 
             $item = self::item($raw);
 
@@ -106,7 +111,7 @@ final class BeaconPayload
             }
         }
 
-        return $items === [] ? null : new self($items, $dnt, $gpc);
+        return $items === [] ? null : new self($items, $dnt, $gpc, $headless);
     }
 
     /** @return array<string, mixed>|null */
