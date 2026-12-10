@@ -23,6 +23,7 @@ views/                       page.blade.php (the manager page: server-rendered, 
                              tabs overview, content, goals, bots, doctor), document.blade.php (document form tab), denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 resources/bots.php           bundled known-bot list [name, class, regex, verify domains] (MIT, own work; Classify\Bots)
+resources/security.php       bundled probe paths, payload regexes and spam referrers (own work; Security\Patterns)
 resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 2048 bytes gzip -9 (test)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + `aanalytics.signals`. boot(): migrations,
                              lang, views, contract + conversion listeners (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
@@ -38,7 +39,7 @@ src/Classify/                Bots (UA list -> class/name, headless hint bits), B
                              VerifyJob (`verify-bots`)
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
                              PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
-                             ReportCommand (aa:report), VerifyBotsCommand (aa:verify-bots), Schedules
+                             ReportCommand (aa:report), VerifyBotsCommand (aa:verify-bots), ScoreCommand (aa:score), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
@@ -61,6 +62,12 @@ src/Reports/                 Period (validated day ranges + previous), Overview 
 src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
 src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
                              -> dirty days -> replace), RollupJob (`rollup`)
+src/Security/                Sensors (inline, in the flush: probe_path, not_found, payload, header_anomaly, referrer_spam,
+                             rate signals), Patterns, RateCounter (APCu > cache > memory), LoginPipe (cms.auth.pipeline
+                             `*`), FormGuard (honeypot + signed time token), Detector / AbstractDetector / Batch / Signal /
+                             ScoreDelta, Scorer (aa:score: detectors -> evidence -> score), ScoreJob (`score`),
+                             Detectors/ (ProbePaths, NotFoundBurst, LoginFailures, PayloadSignatures, RateAndBreadth,
+                             Impersonation, HeaderAnomalies, FormSpam, ReferrerSpam, CodeGuessing, SoftSignals, NoJsClient)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
 src/Support/                 Config, Lang, Permissions, Manager (evo-ui detection, escape(), moduleUrl()), Documents
                              (titles, parents, templates, TV values, tree; read-only); privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
@@ -68,7 +75,7 @@ src/Support/                 Config, Lang, Permissions, Manager (evo-ui detectio
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
 
-Planned directories (`Security`, `Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
+Planned directories (`Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
 
 ## Facts and traps
 
@@ -151,6 +158,33 @@ Planned directories (`Security`, `Mcp`, `Gateway`) are created by the card that 
   scaled by the sample rate. The Bots tab compares human pageviews with aCloudflare's `edgeStats()['page_views']`
   (whole local days, `[from 00:00, to+1 00:00)`, the manager request host) and links to aCloudflare's module
   (`Manager::siblingModuleUrl('aCloudflare')`) when `Contract\Edge::get()` is usable.
+- **Security, two stages.** `aa_hits` holds no IP and actors are keyed by IP, so `aa_signals` is the bridge. Inline
+  (`Security\Sensors`, in `Buffer::flush()` after `DownloadGuard`): server hits only, regexes and an in-memory counter,
+  never a query; the IP comes from `Record::$security` (set by `ServerCapture` whatever the privacy outcome, dropped by
+  `strip()`), the visitor hash goes into `detail.visitor` as hex when there is one. Signals keep the path only;
+  payloads keep the category names, never the matched text. Trade-off, on purpose: the visitor hex on every sensor
+  signal (even one plain 404) links a raw IP to that visitor's hits of the day for `security_days`.
+  `RateCounter` uses APCu, else the cache only when its store expires keys (redis, memcached, apc; never file or
+  database), else process memory; sensitive query names (`Redactor`) never enter it. Job (`Security\Scorer`, `aa:score` */5, job `score`):
+  signals above the `score` watermark in `aa_rollup_state` (never in `Runner::SOURCES`), stopping below the first
+  row younger than `SETTLE_SECONDS`; every detector sees the whole `Batch`; deltas, actors and the watermark are
+  written in one transaction. Never raise signals from the scorer or the rollup.
+- **Scores are derived, never incremented**: `Scorer::score()` = sum of the actor's evidence deltas, each halved per
+  half-life of its detector (unknown detectors such as `edge`: 7 days). Each `ScoreDelta` is one evidence row
+  (`reason`, `count`, `signals` ids, `paths`, detector extras). `refresh()` writes decayed scores back for actors
+  whose `score_at` is over an hour old. The scorer never touches `status` (observe-only). Window detectors fire when
+  a pass takes the window count across a multiple of the threshold (`AbstractDetector::crossed()`), so a rerun adds
+  nothing. Weights/half-lives: class constants, `security.detectors.<name>` overrides; thresholds via
+  `Config::securityThreshold()` (per-key defaults, the merge is shallow).
+- **LoginPipe**: installed first under `cms.auth.pipeline['*']` in `register()` (every context, idempotent, a flat list
+  read as `*`), no `implements` (cores without auth contracts). A throw from `$next()` is a failure and is rethrown
+  untouched, except `ServiceActionException` with `TwoFactor::PENDING` (tests use `tests/stubs/TwoFactor.php` on
+  cores without it); `loginById` is not recorded, and 2FA completes through `loginByIdWithoutPipeline`, so a 2FA
+  account never gives `login_ok`. NoJsClient follows Part 5: browser UA server hits, no beacon of the visitor, on a
+  site-day with beacons. Only the stage and
+  `LoginPipe::userHash(username)` are stored; never read other keys of `$attempt->data`.
+- **Signal detail goes through `BeaconPayload::props()`**: flat scalars only (lists as comma strings), at most 20
+  keys, and keys like `code`, `key`, `auth`, `session`, `email` are masked: name detail keys accordingly (`uh`, `cats`).
 - **Channels** (`Collect\Channel::classify()`, at collection time, stored in `aa_hits.channel`): click id / paid
   medium -> paid; email/social/organic/referral `utm_medium`; own host, `channels.internal`, `collector.hosts` ->
   internal; webmail before search engines before social hosts; any other referrer -> referral; no referrer: a
@@ -197,7 +231,8 @@ Planned directories (`Security`, `Mcp`, `Gateway`) are created by the card that 
   every site key (doc ids are unique per install). Sources (per document) and 404s are raw, so at most raw_days;
   "former paths" = paths the pages rollup recorded for the doc minus `makeUrl()`'s path (or the newest path).
 - **Pruning** cuts at whole days and never past the day of the last rollup pass (hits, events). Security rows
-  (`aa_signals`, `aa_actor_evidence`) use `retention.security_days`; `aa_beacons` keeps 2 days. Partitions are
+  (`aa_signals`, `aa_actor_evidence`, and `aa_actors` by `last_seen` unless an edge action with a future
+  `status_until` or without expiry still runs) use `retention.security_days`; `aa_beacons` keeps 2 days. Partitions are
   dropped only where they exist; a batched DELETE by key always follows.
 - **Binary columns.** `binary(name, 8, true)` gives BINARY(8) on MySQL and BLOB on SQLite. IPs are
   `inet_pton()`-packed VARBINARY(16). Packed IPs appear only in `aa_signals` (a test enforces no `ip` column elsewhere); `aa_actors.key` and

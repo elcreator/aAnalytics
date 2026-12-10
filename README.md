@@ -71,6 +71,12 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | `ip.cloudflare` | `true` | without aCloudflare, believe `CF-Connecting-IP` when the connection comes from a Cloudflare edge (bundled ranges) |
 | `ip.trusted_proxies` | `[]` | IPs or CIDRs of your own reverse proxies whose `X-Forwarded-For` is believed |
 | `security.mode` | `observe` | `observe`, `suggest` or `respond` |
+| `security.sensors` | `true` | cheap checks on server hits after the response: probe 404s, attack patterns in path and query, header anomalies, spam referrers, request rate |
+| `security.login_pipe` | `true` | add a pipe to the CMS login pipeline (`cms.auth.pipeline`, `*`) that sees failed logins; only a hash of the username is kept |
+| `security.rate` | `120`, `60`, `20` | per IP and minute: requests, distinct paths, distinct sequential ids before a `rate` signal |
+| `security.thresholds.*` | see the config file | detector windows and counts (404 burst, logins, voucher codes); each key can be set alone |
+| `security.detectors.<name>` | `[]` | per detector `weight`, `half_life` (seconds) or `enable` |
+| `security.probe_paths`, `security.referrer_spam` | `[]` | extra probe patterns (name => regex) and spam referrer hosts on top of `resources/security.php` |
 | `queue.driver` | `auto` | `auto` (sTask when installed, else the CMS task queue), `system` or `stask` |
 
 ## The beacon
@@ -137,10 +143,33 @@ The scheduler runs these through the same `schedule:run` cron line:
 | `aa:prune` | daily, 03:30 | Rolls up, then removes raw rows past `retention.raw_days` (default 60) and security rows past `retention.security_days` (default 14). Drops partitions where they exist, otherwise deletes in batches. Rollups are kept. |
 | `aa:report` | daily, 03:50 | Dispatches yesterday's `aAnalytics.PageStats` and `aAnalytics.NotFoundReport` events for other packages, once per day (`--day=Y-m-d`, `--force`). |
 | `aa:verify-bots` | every 10 minutes | Checks crawlers that claim to be Googlebot, Bingbot, Applebot and the like by reverse DNS plus forward confirmation (`--limit=N` IPs per run); results are reused per IP for `bots.verify_days`. A failed check marks the hits as an impersonator and raises a `bot_impersonation` signal. |
+| `aa:score` | every 5 minutes | Runs the detectors over new security signals and updates actor scores; every change is stored with its evidence (`--limit=N` signals per pass). Running it twice changes nothing. |
 | `aa:erase --visitor=<id>` | by hand | Cookie mode only: deletes one visitor's raw rows and identity links, then recomputes the days they touched. |
 
 Reports over date ranges read the rollups, so they trail the raw data by at most one rollup pass. The live view reads
 the raw hits of the last 30 minutes.
+
+## Security signals
+
+Observe-only for now: signals become scores with evidence, nothing is blocked.
+
+- **Sensors** (after the response, on server hits): a real 404 on a probe path (`wp-*`, `.env`, `.git/`, phpMyAdmin,
+  backups, other CMS admin paths, `/vendor/`, `/core/`) or any other 404, SQLi/XSS/LFI/RCE patterns in the path and
+  query (never the body), a browser user agent without the headers browsers send or WebDAV/debug methods, a listed
+  spam referrer, and request rate, breadth and sequential ids per IP and minute.
+- **Logins**: a pipe on the CMS login pipeline records failed and successful logins with a hash of the username,
+  never the password. Detected: brute force on one IP, credential stuffing (many usernames from one IP), distributed
+  attempts (one username from many IPs), and a success right after many failures (flagged for notice). A couple of
+  typos before a successful login count for nothing.
+- **Forms**: `Elcreator\aAnalytics\Security\FormGuard::fields('contact')` prints a honeypot and a signed time token;
+  `FormGuard::check($_POST, 'contact')` answers `ok`/`reasons` (`honeypot`, `too_fast`, `links`) and records a failure
+  as a signal, without any field value.
+- **Siblings**: `afina.WebhookRejected`, `afina.PaymentAttemptRefused`, failed aFina payments and
+  `aVoucher.CodeRejected` (repeated rejections are code guessing; the code is never stored); failed crawler
+  verification is impersonation.
+
+`aa:score` turns signals into actor scores: each finding is one evidence row, and a score is the sum of its evidence,
+each halved after its detector's half-life. Actors not seen within `retention.security_days` are pruned.
 
 ## Bots
 

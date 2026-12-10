@@ -154,6 +154,38 @@ return [
     'security' => [
         // observe: record signals and scores only; suggest: propose actions; respond: act (with expiry).
         'mode' => 'observe',
+        // Cheap checks on server hits after the response (404 probes, payload patterns, header
+        // anomalies, spam referrers, request rate); their signals are scored by aa:score.
+        'sensors' => true,
+        // Wrap the CMS login pipeline (cms.auth.pipeline '*') to see failed logins. Only a hash
+        // of the username is kept, never the password.
+        'login_pipe' => true,
+        // Pattern file (see resources/security.php); empty means the bundled one. The extra
+        // lists are added to it: probe_paths as name => regex, referrer_spam as hosts.
+        'patterns' => '',
+        'probe_paths' => [],
+        'referrer_spam' => [],
+        // Per client IP and minute: requests, distinct paths, distinct sequential ids (?page=1..N).
+        'rate' => ['hits' => 120, 'paths' => 60, 'sequential' => 20],
+        // Detector windows (seconds) and thresholds; each key falls back to its default alone.
+        'thresholds' => [
+            'not_found_window' => 600,
+            'not_found_count' => 20,
+            'not_found_ratio' => 0.5,
+            'login_window' => 900,
+            'login_ip' => 10,
+            'login_users_per_ip' => 5,
+            'login_ips_per_user' => 5,
+            'login_success_after' => 5,
+            'code_window' => 900,
+            'code_count' => 5,
+        ],
+        // Per detector overrides: 'probe_paths' => ['weight' => 40, 'half_life' => 86400, 'enable' => false].
+        'detectors' => [],
+        // FormGuard helpers: minimum seconds between render and submit, most links in the fields.
+        'form' => ['min_seconds' => 3, 'max_links' => 3],
+        // Signals scored per aa:score pass.
+        'score_batch' => 5000,
     ],
 
     'queue' => [

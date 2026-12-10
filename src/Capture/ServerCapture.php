@@ -143,7 +143,31 @@ final class ServerCapture
             row: $row,
             ip: $hashable ? $ip : null,
             userAgent: $hashable ? (string) $request->headers->get('User-Agent', '') : null,
+            security: $ip !== null && Config::securitySensors() ? self::security($request, $ip) : null,
         );
+    }
+
+    /**
+     * The request facts the inline sensors read ({@see \Elcreator\aAnalytics\Security\Sensors}):
+     * kept on the record in memory only and dropped with the IP before any write.
+     *
+     * @return array<string, mixed>
+     */
+    private static function security(Request $request, string $ip): array
+    {
+        $uri = $request->getRequestUri();
+        $query = strpos($uri, '?');
+
+        return [
+            'ip' => $ip,
+            'ua' => (string) $request->headers->get('User-Agent', ''),
+            'method' => strtoupper($request->getRealMethod()),
+            'query' => $query !== false ? substr($uri, $query + 1, 2048) : '',
+            'secure' => $request->isSecure(),
+            'accept' => trim((string) $request->headers->get('Accept', '')) !== '',
+            'accept_language' => trim((string) $request->headers->get('Accept-Language', '')) !== '',
+            'client_hints' => trim((string) $request->headers->get('Sec-CH-UA', '')) !== '',
+        ];
     }
 
     private static function sampled(): bool
