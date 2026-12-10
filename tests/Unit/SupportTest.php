@@ -26,6 +26,8 @@ it('reads the shipped defaults', function () {
         ->and(Config::securityMode())->toBe('observe')
         ->and(Config::queueDriver())->toBe('auto')
         ->and(Config::cookiesEnabled())->toBeFalse()
+        ->and(Config::trustCloudflareRanges())->toBeTrue()
+        ->and(Config::trustedProxies())->toBe([])
         ->and(Config::redactList())->toContain('token', 'key', 'password', 'code');
 });
 

@@ -29,6 +29,14 @@ return [
         'cookies' => false,
     ],
 
+    // Client IP when aCloudflare is not installed (with it, request()->ip() is already normalised).
+    'ip' => [
+        // Trust CF-Connecting-IP when the socket peer is inside the bundled Cloudflare ranges.
+        'cloudflare' => true,
+        // Reverse proxies (IPs or CIDRs) whose X-Forwarded-For is believed; empty means none.
+        'trusted_proxies' => [],
+    ],
+
     'security' => [
         // observe: record signals and scores only; suggest: propose actions; respond: act (with expiry).
         'mode' => 'observe',

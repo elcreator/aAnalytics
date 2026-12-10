@@ -14,4 +14,8 @@ return [
     'queue_unknown_job' => 'Unknown aAnalytics job ":job".',
     'queue_stask_missing' => 'The queue driver is set to sTask, but sTask is not installed.',
     'queue_system_missing' => 'The CMS task queue is not available.',
+
+    'salt_created' => 'Salt for :day created; :deleted older salt(s) deleted, :sessions idle session(s) purged.',
+    'salt_kept' => 'Salt for :day already exists; :deleted older salt(s) deleted, :sessions idle session(s) purged.',
+    'salt_tables_missing' => 'The aAnalytics tables are missing. Run the migrations first.',
 ];

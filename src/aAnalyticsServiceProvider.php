@@ -2,6 +2,8 @@
 
 namespace Elcreator\aAnalytics;
 
+use Elcreator\aAnalytics\Console\SaltCommand;
+use Elcreator\aAnalytics\Console\Schedules;
 use Elcreator\aAnalytics\Queue\STaskQueue;
 use Elcreator\aAnalytics\Queue\SystemQueue;
 use Elcreator\aAnalytics\Queue\SystemTaskHandler;
@@ -42,6 +44,8 @@ class aAnalyticsServiceProvider extends ServiceProvider
             STaskQueue::ensureRegistered();
         }
 
+        $this->registerConsole();
+
         $this->registerManagerModule();
     }
 
@@ -62,6 +66,19 @@ class aAnalyticsServiceProvider extends ServiceProvider
             'permissions' => [Permissions::MANAGE],
             'label' => 'aAnalytics job',
         ]);
+    }
+
+    /**
+     * Commands exist only in a console; the schedule entry is added whenever the scheduler is
+     * resolved, with a guard against a second entry.
+     */
+    protected function registerConsole(): void
+    {
+        if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
+            $this->commands([SaltCommand::class]);
+        }
+
+        Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);
     }
 
     /** `registerRoutingModule()` refuses outside the backend, so the routes exist only in the manager. */
