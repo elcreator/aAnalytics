@@ -1,0 +1,39 @@
+{
+  "name": "elcreator/aanalytics",
+  "description": "aAnalytics: self-hosted, cookieless, first-party analytics for Evolution CMS that stays in the site's own database, with an explainable application-level layer that recognises bots and attacks from the same data.",
+  "type": "evolutioncms-plugin",
+  "keywords": ["evo", "evocms", "evolution", "evolution-cms", "analytics", "privacy", "cookieless", "web-vitals", "bots", "security"],
+  "license": "GPL-3.0-or-later",
+  "require": {
+    "php": "^8.3",
+    "evolution-cms/evolution": "^3.5.2"
+  },
+  "require-dev": {
+    "pestphp/pest": "^4.0"
+  },
+  "suggest": {
+    "geoip2/geoip2": "Country lookup from a local MaxMind GeoLite2/GeoIP2 database",
+    "seiger/stask": "Alternative queue manager: aAnalytics runs its background jobs as an sTask worker when it is installed",
+    "evolution-cms/emcp": "eMCP: exposes analytics and security reports to AI agents as MCP tools"
+  },
+  "autoload": {
+    "psr-4": {
+      "Elcreator\\aAnalytics\\": "src/"
+    }
+  },
+  "scripts": {
+    "test": "pest --no-coverage"
+  },
+  "extra": {
+    "laravel": {
+      "providers": [
+        "Elcreator\\aAnalytics\\aAnalyticsServiceProvider"
+      ]
+    }
+  },
+  "config": {
+    "allow-plugins": {
+      "pestphp/pest-plugin": true
+    }
+  }
+}

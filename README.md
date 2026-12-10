@@ -1,0 +1,71 @@
+# aAnalytics
+
+Self-hosted, first-party analytics for **Evolution CMS 3.5+** that stays in the site's own database, plus an
+application-level layer that uses the same data to recognise bots and attacks.
+
+> **Status: early scaffold.** The package installs, creates its tables and registers its permissions. Collection,
+> reports and the security layer are not there yet.
+
+## Goals
+
+- **Cookieless by default.** A daily-rotating visitor hash, no cookies and no fingerprinting. Raw IPs are never stored
+  in analytics tables.
+- **Nothing in the response path writes to the database.** Hits are buffered and written after the response is sent.
+- **Correct behind caches.** A small beacon counts human pageviews even when HTML comes from the page cache or an edge
+  cache. Server-side capture covers what a beacon cannot see, such as 404s and login attempts.
+- **Explainable security.** Signals and scores always carry their evidence. The default is observe-only, and every
+  automatic action expires.
+- **Do Not Track and Global Privacy Control are honoured.** Such visits are counted only in aggregate, or not at all.
+
+## Requirements
+
+- PHP 8.3+
+- Evolution CMS 3.5.2+
+
+Optional:
+- `geoip2/geoip2` for the visitor's country from a local MaxMind database
+- `seiger/stask` to run background jobs as an sTask worker. Without it the CMS task queue is used.
+- eMCP to give AI agents read access to reports
+
+## Installation
+
+```
+php artisan package:installrequire elcreator/aanalytics "*"
+php artisan migrate
+```
+
+The migration adds three manager permissions and gives them to the Administrator role:
+
+| Permission | Allows |
+|---|---|
+| `aanalytics` | viewing analytics |
+| `aanalytics_security` | viewing security signals and actors, which include IP addresses |
+| `aanalytics_manage` | changing settings and security responses |
+
+## Configuration
+
+Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/config/cms/settings/aAnalytics.php`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `collector_path` | `/_e` | where the beacon posts; deliberately neutral so blocklists leave it alone |
+| `script_path` | `/assets/e.js` | URL of the beacon script |
+| `retention.raw_days` | `60` | days raw hits, events and vitals are kept (rollups are kept indefinitely) |
+| `retention.security_days` | `14` | days security signals, which hold raw IPs, are kept |
+| `privacy.dnt`, `privacy.gpc` | `aggregate` | `aggregate` counts without a visitor hash, `drop` does not count, `ignore` treats the request like any other |
+| `privacy.redact` | `token`, `key`, `password`, … | query parameters whose values are replaced before a query string is stored |
+| `privacy.cookies` | `false` | opt-in cookie mode with identity stitching |
+| `security.mode` | `observe` | `observe`, `suggest` or `respond` |
+| `queue.driver` | `auto` | `auto` (sTask when installed, else the CMS task queue), `system` or `stask` |
+
+## Development
+
+The tests borrow an Evolution core's autoloader, so the package has no vendor directory of its own:
+
+```
+EVO_CORE_PATH_TEST=<core with dev deps> php <core>/vendor/pestphp/pest/bin/pest --no-coverage
+```
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

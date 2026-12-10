@@ -1,0 +1,91 @@
+<?php
+
+/**
+ * Test bootstrap: stubs what the CMS would define at boot instead of booting it. The database is
+ * in-memory SQLite built by the package's real migrations.
+ */
+
+require __DIR__ . '/autoload.php';
+
+if (!defined('IN_MANAGER_MODE')) {
+    define('IN_MANAGER_MODE', false);
+    define('IN_INSTALL_MODE', false);
+    define('EVO_API_MODE', false);
+}
+
+/** Stands in for `EvolutionCMS\Core` so `evo()` resolves (`EVO_CLASS` is the documented seam). */
+final class AanalyticsTestCore
+{
+    public static ?AanalyticsTestCore $instance = null;
+
+    /** @var array<string, mixed> */
+    public static array $config = [];
+
+    /** @var list<string> */
+    public static array $permissions = [];
+
+    public function getInstance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    public function bound(string $abstract): bool
+    {
+        return \Illuminate\Container\Container::getInstance()->bound($abstract);
+    }
+
+    public function make(string $abstract, array $parameters = [])
+    {
+        return \Illuminate\Container\Container::getInstance()->make($abstract, $parameters);
+    }
+
+    public function getConfig($key, $default = null)
+    {
+        return self::$config[$key] ?? $default;
+    }
+
+    public function hasPermission($key): bool
+    {
+        return in_array((string) $key, self::$permissions, true);
+    }
+
+    public function getLoginUserID($context = '')
+    {
+        return false;
+    }
+}
+
+define('EVO_CLASS', AanalyticsTestCore::class);
+
+/**
+ * The test container: answers the two application methods the provider calls, and records the
+ * manager module instead of registering routes.
+ */
+final class AanalyticsTestContainer extends \Illuminate\Container\Container
+{
+    public bool $console = false;
+
+    /** @var list<array{string, string, string}> */
+    public array $modules = [];
+
+    public function runningInConsole(): bool
+    {
+        return $this->console;
+    }
+
+    public function runningUnitTests(): bool
+    {
+        return true;
+    }
+
+    public function registerRoutingModule($name, $file, $icon = 'fa fa-cube', $hidden = false)
+    {
+        $this->modules[] = [(string) $name, (string) $file, (string) $icon];
+
+        return md5((string) $name);
+    }
+}
+
+// Loaded from here rather than a `Pest.php`: Pest's root is the borrowed core, which would never
+// discover one living in this package.
+require __DIR__ . '/helpers.php';
