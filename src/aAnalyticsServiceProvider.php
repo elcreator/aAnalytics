@@ -9,6 +9,7 @@ use Elcreator\aAnalytics\Capture\Listeners;
 use Elcreator\aAnalytics\Console\DigestCommand;
 use Elcreator\aAnalytics\Console\DoctorCommand;
 use Elcreator\aAnalytics\Console\EraseCommand;
+use Elcreator\aAnalytics\Console\ExportCommand;
 use Elcreator\aAnalytics\Console\PartitionsCommand;
 use Elcreator\aAnalytics\Console\PruneCommand;
 use Elcreator\aAnalytics\Console\ReportCommand;
@@ -24,6 +25,7 @@ use Elcreator\aAnalytics\Http\DashboardWidget;
 use Elcreator\aAnalytics\Http\DocumentPanel;
 use Elcreator\aAnalytics\Http\ScriptController;
 use Elcreator\aAnalytics\Integrations\Conversions;
+use Elcreator\aAnalytics\Mcp\Registration;
 use Elcreator\aAnalytics\Queue\Jobs;
 use Elcreator\aAnalytics\Queue\STaskQueue;
 use Elcreator\aAnalytics\Queue\SystemQueue;
@@ -82,6 +84,9 @@ class aAnalyticsServiceProvider extends ServiceProvider
 
         $this->registerContractEvents();
 
+        // Every context: eMCP serves tools over HTTP (front end), the manager and its CLI.
+        Registration::register($this->app);
+
         $this->registerManagerModule();
 
         $this->registerDashboardWidget();
@@ -131,7 +136,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class, ScoreCommand::class, DigestCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class, ScoreCommand::class, DigestCommand::class, ExportCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);

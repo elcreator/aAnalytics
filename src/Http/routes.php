@@ -15,6 +15,7 @@ Route::get('/vitals.json', [ManagerController::class, 'vitals']);
 Route::get('/bots.json', [ManagerController::class, 'bots']);
 Route::get('/security.json', [ManagerController::class, 'security']);
 Route::get('/security.csv', [ManagerController::class, 'securityExport']);
+Route::get('/export', [ManagerController::class, 'export']);
 Route::get('/doctor', [ManagerController::class, 'doctor']);
 Route::post('/annotations', [ManagerController::class, 'storeAnnotation']);
 Route::post('/annotations/{id}/delete', [ManagerController::class, 'deleteAnnotation'])->where('id', '[0-9]+');

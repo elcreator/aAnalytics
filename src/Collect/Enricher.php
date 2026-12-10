@@ -23,9 +23,10 @@ final class Enricher
      * Per-request facts shared by every item of the beacon.
      *
      * @param array{mobile?: bool|null, platform?: string, headless?: int} $hints client hints and headless bits from the beacon
+     * @param bool $forwarded the request was relayed by another server (sApi ingest): its edge country is not the visitor's
      * @return array{country: string, device: string, browser: string, os: string, is_bot: bool, bot_kind: string, bot_name: string, bot_verify: list<string>}
      */
-    public static function context(Request $request, ?string $ip, array $hints = []): array
+    public static function context(Request $request, ?string $ip, array $hints = [], bool $forwarded = false): array
     {
         $ua = (string) $request->headers->get('User-Agent', '');
         $bot = Bots::classify($ua);
@@ -38,7 +39,7 @@ final class Enricher
         $botKind = $bot['class'] ?? '';
 
         return [
-            'country' => self::country($request, $ip),
+            'country' => $forwarded ? ($ip !== null ? self::geoip($ip) : '') : self::country($request, $ip),
             'device' => $botKind !== '' ? 'bot' : self::device($ua, $hints['mobile'] ?? null),
             'browser' => self::browser($ua),
             'os' => self::os($ua, (string) ($hints['platform'] ?? '')),

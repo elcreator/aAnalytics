@@ -3,12 +3,13 @@
 namespace Elcreator\aAnalytics\Http;
 
 use Elcreator\aAnalytics\Doctor\Doctor;
-use Elcreator\aAnalytics\Goals\Funnels;
+use Elcreator\aAnalytics\Export\Exporter;
 use Elcreator\aAnalytics\Goals\Goals;
 use Elcreator\aAnalytics\Reports\Annotations;
 use Elcreator\aAnalytics\Reports\BotTraffic;
 use Elcreator\aAnalytics\Reports\Chart;
 use Elcreator\aAnalytics\Reports\Content;
+use Elcreator\aAnalytics\Reports\GoalReport;
 use Elcreator\aAnalytics\Reports\Overview;
 use Elcreator\aAnalytics\Reports\Period;
 use Elcreator\aAnalytics\Reports\Query;
@@ -26,6 +27,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Symfony\Component\HttpFoundation\Response as BaseResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The manager module. One server-rendered page (works without evo-ui and without JavaScript);
@@ -72,7 +74,7 @@ final class ManagerController
                 $period = self::period($request);
                 $overview = Overview::build($query, $period);
                 $content = $tab === 'content' ? self::contentData($request, $query, $period) : null;
-                $goals = $tab === 'goals' ? self::goalsData($query, $period) : null;
+                $goals = $tab === 'goals' ? GoalReport::build($query, $period) : null;
                 $bots = $tab === 'bots' ? BotTraffic::build($query, $period, $request->getHost()) : null;
                 $vitals = $tab === 'vitals' ? self::vitalsData($request, $query, $period) : null;
                 $security = $tab === 'security' ? Security::build(self::text($request, 'filter'), self::text($request, 'actor')) : null;
@@ -165,42 +167,7 @@ final class ManagerController
         $query = self::query($request);
         $period = self::period($request);
 
-        return new JsonResponse(['ok' => true, 'site' => $query->siteKey(), 'period' => ['from' => $period->from, 'to' => $period->to]] + self::goalsData($query, $period));
-    }
-
-    /** @return array{sessions: int, goals: list<array>, funnels: list<array>} */
-    private static function goalsData(Query $query, Period $period): array
-    {
-        // A worker-mode runtime keeps statics between requests: read the goals fresh.
-        Goals::reset();
-        $stats = $query->goals($period->from, $period->to);
-        $sessions = $query->totals($period->from, $period->to)['sessions'];
-        $rows = [];
-
-        foreach (Goals::all() as $key => $goal) {
-            $stat = $stats[$key] ?? ['conversions' => 0, 'visitors' => 0, 'value_sum' => 0.0];
-            $rows[] = [
-                'key' => $key,
-                'label' => $goal['label'] !== '' ? $goal['label'] : $key,
-                'type' => $goal['type'],
-                'rule' => Goals::describe($goal),
-                'source' => $goal['source'],
-                'id' => $goal['id'],
-                'conversions' => (int) $stat['conversions'],
-                'visitors' => (int) $stat['visitors'],
-                'value_sum' => (float) $stat['value_sum'],
-                // Pageview goals count once per session, so this is a session conversion rate for them.
-                'rate' => $sessions > 0 ? round(100 * $stat['conversions'] / $sessions, 2) : null,
-            ];
-        }
-
-        $funnels = [];
-
-        foreach (Funnels::all() as $funnel) {
-            $funnels[] = Funnels::report($funnel, $query->siteKey(), $period->from, $period->to);
-        }
-
-        return ['sessions' => $sessions, 'goals' => $rows, 'funnels' => $funnels];
+        return new JsonResponse(['ok' => true, 'site' => $query->siteKey(), 'period' => ['from' => $period->from, 'to' => $period->to]] + GoalReport::build($query, $period));
     }
 
     /**
@@ -259,6 +226,53 @@ final class ManagerController
             'Content-Disposition' => 'attachment; filename="aanalytics-actors-' . date('Y-m-d') . '.csv"',
             'Cache-Control' => 'no-store, private',
         ]);
+    }
+
+    /**
+     * CSV or JSONL (`format`) of one report (`report`, see Exporter::REPORTS) over the period, or
+     * of the raw rows (`raw` = hits | events | vitals) of the period's days, streamed. Reports
+     * need `aanalytics`; raw rows and the actors (raw IPs) need `aanalytics_manage`.
+     */
+    public function export(Request $request): BaseResponse
+    {
+        $format = self::text($request, 'format') ?? 'csv';
+        $raw = self::text($request, 'raw');
+        $report = self::text($request, 'report');
+        $what = $raw ?? $report ?? '';
+        $valid = in_array($format, Exporter::FORMATS, true)
+            && ($raw !== null ? in_array($raw, Exporter::RAW, true) : in_array($report, Exporter::REPORTS, true));
+
+        if (!self::may(Permissions::VIEW)) {
+            return self::fail('forbidden', 403);
+        }
+
+        if (!$valid) {
+            return self::fail('invalid', 422);
+        }
+
+        if (($raw !== null || in_array($report, Exporter::MANAGE_REPORTS, true)) && !self::may(Permissions::MANAGE)) {
+            return self::fail('forbidden', 403);
+        }
+
+        $query = self::query($request);
+        $period = self::period($request);
+        $headers = [
+            'Content-Type' => Exporter::contentType($format),
+            'Content-Disposition' => 'attachment; filename="' . Exporter::filename($what, $period, $format) . '"',
+            'Cache-Control' => 'no-store, private',
+        ];
+
+        if ($raw === null) {
+            $options = ['metric' => self::text($request, 'metric'), 'device' => self::text($request, 'device'), 'group' => self::text($request, 'group'), 'filter' => self::text($request, 'filter') ?? 'all'];
+
+            return new Response(Exporter::toString(Exporter::report($report, $query, $period, $options), $format), 200, $headers);
+        }
+
+        return new StreamedResponse(static function () use ($raw, $query, $period, $format): void {
+            $out = fopen('php://output', 'w');
+            Exporter::write(Exporter::raw($raw, $query->siteKey(), $period), $format, $out);
+            fclose($out);
+        }, 200, $headers);
     }
 
     /** allow / challenge / block / unblock with a reason (and a ttl in seconds for the timed ones). */
@@ -441,7 +455,7 @@ final class ManagerController
     {
         $path = rtrim($request->getBaseUrl() . $request->getPathInfo(), '/');
 
-        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|vitals\.json|bots\.json|security\.json|security\.csv|security/action|doctor)$#', '', $path);
+        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|vitals\.json|bots\.json|security\.json|security\.csv|security/action|export|doctor)$#', '', $path);
     }
 
     private static function may(string $permission): bool

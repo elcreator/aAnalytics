@@ -16,6 +16,8 @@ final class Config
 
     public const QUEUE_DRIVERS = ['auto', 'system', 'stask'];
 
+    public const API_SCOPES = ['read' => 'analytics:read', 'security' => 'security:read', 'ingest' => 'analytics:ingest'];
+
     public static function get(string $key, $default = null)
     {
         try {
@@ -504,5 +506,32 @@ final class Config
         $value = '/' . trim($value, '/');
 
         return $value === '/' ? $default : $value;
+    }
+
+    public static function mcpEnabled(): bool
+    {
+        return (bool) static::get('mcp.enable', true);
+    }
+
+    public static function mcpServer(): string
+    {
+        $server = trim((string) static::get('mcp.server', 'content'));
+
+        return $server !== '' ? $server : 'content';
+    }
+
+    /** The JWT scope of an endpoint group (read, security, ingest); a blank or odd value falls back to the default. */
+    public static function apiScope(string $group): string
+    {
+        $default = self::API_SCOPES[$group] ?? self::API_SCOPES['read'];
+        $scope = static::get('api.scopes.' . $group, $default);
+        $scope = is_string($scope) ? trim($scope) : '';
+
+        return $scope !== '' && preg_match('/^[A-Za-z0-9:._*-]{1,64}$/', $scope) ? $scope : $default;
+    }
+
+    public static function exportMaxRows(): int
+    {
+        return max(1, (int) static::get('export.max_rows', 1000000));
     }
 }
