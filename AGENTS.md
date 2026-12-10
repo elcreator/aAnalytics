@@ -19,27 +19,35 @@ database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 
                              salts, sessions_live, identities, rollup_state, beacons), 000003 aa_*_daily rollups
                              (incl. aa_totals_daily), 000004 permissions
 lang/en/global.php           the only locale; edited by hand
+views/                       page.blade.php (the manager page: server-rendered, no JS, evo-ui theme when present),
+                             denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 1536 bytes gzip -9 (test)
-src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job`. boot(): migrations, lang, module,
-                             collector route, then capture (front end only): script route, listeners, snippet,
+src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job`. boot(): migrations, lang, views,
+                             module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
                              Blade directive, Latte extension
 src/Capture/                 Beacon (the one tag renderer), Injector, Listeners (OnWebPagePrerender, OnWebPageInit,
                              OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
 src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag, channel stub),
                              OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
-                             PartitionsCommand (aa:partitions), EraseCommand (aa:erase), Schedules
+                             PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
-src/Http/routes.php          manager module routes (placeholder until the manager module card)
+src/Http/routes.php          manager module routes: GET / (page), /overview.json, /doctor; POST /annotations,
+                             /annotations/{id}/delete
+src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
+                             (OnManagerWelcomeHome)
+src/Doctor/                  Doctor (read-only checks, shared by aa:doctor and the page), Probe (HTTP self-check, Guzzle)
 src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
+src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
+                             Annotations (aa_annotations, kind `note`)
 src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
 src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
                              -> dirty days -> replace), RollupJob (`rollup`)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
-src/Support/                 Config, Lang, Permissions; privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
+src/Support/                 Config, Lang, Permissions, Manager (evo-ui detection, escape(), moduleUrl()); privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
                              (+ SessionStore, DbSessionStore), Privacy (DNT/GPC), Redactor
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
@@ -127,6 +135,20 @@ Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Ga
 - **Never log secrets.** Login hooks carry plaintext passwords, so their payloads are never stored. Query strings
   pass `Support\Redactor` (names matched by whole word: `access_token` yes, `postcode` no), and request bodies are
   never stored.
+- **Manager module**: one server-rendered Blade page, no JavaScript, so it works on 3.5 without evo-ui. Views get a
+  `$t` closure (`Lang::get`), never `__()`, and the controller resolves `view` from the container (no `view()` /
+  `response()` helpers). Reading needs `aanalytics`; annotations and the doctor need `aanalytics_manage`. POSTs check
+  the permission first, then `Http\Csrf` (`$_SESSION['_token']`, `_token` field or `X-CSRF-TOKEN`), and answer 303
+  back to the page (JSON when the client wants JSON). The `site` parameter is accepted only when that key has rollups.
+  URLs come from the request path (`/manager/modules/<md5('aAnalytics')>`), never hardcoded.
+- **Dashboard widget**: the core unserializes each listener's answer and replaces its widgets with the merge, so
+  `DashboardWidget::handle()` returns `serialize($p['widgets'] + ours)` or null (no permission, any error), never
+  another string. The body goes through `parseText()`: every value through `Support\Manager::escape()` (core
+  `escape_html_and_tags()` from 3.5.8, same entities otherwise) and no `[`, `{` or script in the markup.
+- **Doctor** never writes: the salt check reads `aa_salts` (`Salt::current()` would create the row); the collector
+  probe posts a body that fails the schema (400) with the site's own Origin. The client IP check judges the manager's
+  own request (page only); the `EVO_SITE_URL` check is CLI only (a page always has its host). Scheduler thresholds
+  follow the core's `SchedulerHealthService` (90/180 s).
 - **Soft integrations only**: string class names, `class_exists`, `Schema::hasTable` and `app()->bound()` inside
   try/catch. No sibling package goes in `require`.
 
@@ -141,7 +163,8 @@ EVO_CORE_PATH_TEST=<core with dev deps> php <core>/vendor/pestphp/pest/bin/pest 
 `aanalyticsBoot()` (fresh SQLite plus migrations, resets the buffer, rate limiter, `ServerCapture` and the stub core's
 document fields), `aanalyticsRunDeferred()` (runs
 what `AanalyticsTestCore::deferAfterResponse()` recorded), `aanalyticsMigrate('up'|'down')`, `aanalyticsCreateAclTables()`
-and `aanalyticsCreateSystemTasksTable()`.
+`aanalyticsCreateSystemTasksTable()`, `aanalyticsViews()` (a real Blade factory with the package views, no `evo::`)
+and `aanalyticsManagerRequest()`.
 The stub core carries `documentIdentifier`, `documentOutput`, `documentObject`, `contentTypes` and
 `AanalyticsTestCore::$manager`; the container records `addSnippet()`. The Latte test loads Latte from a sibling
 `../aLatteX/vendor` and is skipped when that is absent.

@@ -1,18 +1,14 @@
 <?php
 
-use Elcreator\aAnalytics\Support\Lang;
-use Elcreator\aAnalytics\Support\Permissions;
-use Illuminate\Http\JsonResponse;
+use Elcreator\aAnalytics\Http\ManagerController;
 use Illuminate\Support\Facades\Route;
 
 /*
  * The manager module's routes, relative to the module group (`mgr` middleware already applied).
- * A placeholder until the manager module card replaces it with the dashboard.
+ * Every state change is a POST carrying the CSRF token; the controller checks permissions.
  */
-Route::get('/', static function () {
-    if (!evo()->hasPermission(Permissions::VIEW)) {
-        return new JsonResponse(['ok' => false, 'error' => 'forbidden'], 403);
-    }
-
-    return new JsonResponse(['ok' => true, 'message' => Lang::get('module_placeholder')]);
-});
+Route::get('/', [ManagerController::class, 'index']);
+Route::get('/overview.json', [ManagerController::class, 'overview']);
+Route::get('/doctor', [ManagerController::class, 'doctor']);
+Route::post('/annotations', [ManagerController::class, 'storeAnnotation']);
+Route::post('/annotations/{id}/delete', [ManagerController::class, 'deleteAnnotation'])->where('id', '[0-9]+');
