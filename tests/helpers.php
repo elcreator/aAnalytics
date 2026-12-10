@@ -109,6 +109,7 @@ function aanalyticsRunCommand(string $name, array $arguments = []): array
         'aa:partitions' => Elcreator\aAnalytics\Console\PartitionsCommand::class,
         'aa:erase' => Elcreator\aAnalytics\Console\EraseCommand::class,
         'aa:doctor' => Elcreator\aAnalytics\Console\DoctorCommand::class,
+        'aa:report' => Elcreator\aAnalytics\Console\ReportCommand::class,
     ];
     $command = new $classes[$name]();
     $command->setLaravel(Illuminate\Container\Container::getInstance());

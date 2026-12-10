@@ -4,6 +4,7 @@ namespace Elcreator\aAnalytics\Capture;
 
 use Carbon\Carbon;
 use Elcreator\aAnalytics\Collect\Buffer;
+use Elcreator\aAnalytics\Contract\Edge;
 use Elcreator\aAnalytics\Collect\Collector;
 use Elcreator\aAnalytics\Collect\Enricher;
 use Elcreator\aAnalytics\Collect\Record;
@@ -169,17 +170,7 @@ final class ServerCapture
     /** aCloudflare's soft contract: is this HTML served from the edge cache for most visitors? */
     private static function edgeCached(): bool
     {
-        try {
-            if (!Ip::edgeNormalised()) {
-                return false;
-            }
-
-            $edge = app(Ip::EDGE_BINDING);
-
-            return is_object($edge) && method_exists($edge, 'htmlEdgeCached') && (bool) $edge->htmlEdgeCached();
-        } catch (\Throwable) {
-            return false;
-        }
+        return (bool) Edge::call('htmlEdgeCached');
     }
 
     private static function schedule(): void

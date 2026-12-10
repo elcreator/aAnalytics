@@ -9,9 +9,12 @@ use Elcreator\aAnalytics\Console\DoctorCommand;
 use Elcreator\aAnalytics\Console\EraseCommand;
 use Elcreator\aAnalytics\Console\PartitionsCommand;
 use Elcreator\aAnalytics\Console\PruneCommand;
+use Elcreator\aAnalytics\Console\ReportCommand;
 use Elcreator\aAnalytics\Console\RollupCommand;
 use Elcreator\aAnalytics\Console\SaltCommand;
 use Elcreator\aAnalytics\Console\Schedules;
+use Elcreator\aAnalytics\Contract\Events;
+use Elcreator\aAnalytics\Contract\Signals;
 use Elcreator\aAnalytics\Http\CollectController;
 use Elcreator\aAnalytics\Http\DashboardWidget;
 use Elcreator\aAnalytics\Http\ScriptController;
@@ -47,6 +50,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
 
         $this->registerTaskType();
         $this->registerJobs();
+        $this->registerSignals();
     }
 
     public function boot(): void
@@ -64,6 +68,8 @@ class aAnalyticsServiceProvider extends ServiceProvider
         }
 
         $this->registerConsole();
+
+        $this->registerContractEvents();
 
         $this->registerManagerModule();
 
@@ -110,13 +116,38 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);
         Schedules::cron($this->app, RollupCommand::NAME, RollupCommand::CRON);
         Schedules::cron($this->app, PartitionsCommand::NAME, PartitionsCommand::CRON);
         Schedules::cron($this->app, PruneCommand::NAME, PruneCommand::CRON);
+        Schedules::cron($this->app, ReportCommand::NAME, ReportCommand::CRON);
+    }
+
+    /**
+     * `aanalytics.signals` for other packages, in `register()` so a sibling's boot finds it
+     * whatever the provider order. Not bound when the package is disabled.
+     */
+    protected function registerSignals(): void
+    {
+        if (!Config::isEnabled() || $this->app->bound(Signals::BINDING)) {
+            return;
+        }
+
+        $this->app->singleton(Signals::BINDING, static fn () => new Signals());
+    }
+
+    /**
+     * Contract events in every context: purges, IP actions and `aAnalytics.Track` come from the
+     * manager and the console as often as from the front end.
+     */
+    protected function registerContractEvents(): void
+    {
+        if ($this->app->bound('events')) {
+            Events::register($this->app['events']);
+        }
     }
 
     /** `registerRoutingModule()` refuses outside the backend, so the routes exist only in the manager. */

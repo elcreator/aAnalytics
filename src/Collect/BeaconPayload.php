@@ -161,24 +161,31 @@ final class BeaconPayload
 
     private static function event(string $id, array $raw): ?array
     {
-        $name = $raw['n'] ?? null;
+        $name = self::eventName($raw['n'] ?? null);
 
-        if (!is_string($name) || preg_match('/^[A-Za-z0-9_.:-]{1,64}$/', $name) !== 1) {
+        if ($name === null) {
             return null;
-        }
-
-        $value = $raw['v'] ?? null;
-        $value = is_int($value) || is_float($value) ? (float) $value : null;
-
-        if ($value !== null && (!is_finite($value) || abs($value) >= 1e11)) {
-            $value = null;
         }
 
         return ['id' => $id, 'kind' => self::EVENT] + self::page($raw) + [
             'name' => $name,
             'props' => self::props($raw['pr'] ?? null),
-            'value' => $value,
+            'value' => self::eventValue($raw['v'] ?? null),
         ];
+    }
+
+    /** An event name (`[A-Za-z0-9_.:-]`, up to 64), or null; shared with server-side `aAnalytics.Track`. */
+    public static function eventName(mixed $raw): ?string
+    {
+        return is_string($raw) && preg_match('/^[A-Za-z0-9_.:-]{1,64}$/', $raw) === 1 ? $raw : null;
+    }
+
+    /** A finite number below 1e11 in magnitude, else null. */
+    public static function eventValue(mixed $raw): ?float
+    {
+        $value = is_int($raw) || is_float($raw) ? (float) $raw : null;
+
+        return $value !== null && is_finite($value) && abs($value) < 1e11 ? $value : null;
     }
 
     private static function vital(string $id, array $raw): ?array
@@ -210,7 +217,7 @@ final class BeaconPayload
      *
      * @return array<string, scalar|null>|null
      */
-    private static function props(mixed $raw): ?array
+    public static function props(mixed $raw): ?array
     {
         if (!is_array($raw) || $raw === [] || array_is_list($raw)) {
             return null;

@@ -23,15 +23,16 @@ views/                       page.blade.php (the manager page: server-rendered, 
                              denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 1536 bytes gzip -9 (test)
-src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job`. boot(): migrations, lang, views,
-                             module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
+src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + `aanalytics.signals`. boot(): migrations,
+                             lang, views, contract listeners (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
                              Blade directive, Latte extension
 src/Capture/                 Beacon (the one tag renderer), Injector, Listeners (OnWebPagePrerender, OnWebPageInit,
                              OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
 src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag, channel stub),
                              OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
-                             PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor), Schedules
+                             PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
+                             ReportCommand (aa:report), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
@@ -39,6 +40,9 @@ src/Http/routes.php          manager module routes: GET / (page), /overview.json
                              /annotations/{id}/delete
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
                              (OnManagerWelcomeHome)
+src/Contract/                Signals (`aanalytics.signals`, contract v1), Edge (soft accessor of `acloudflare.edge`),
+                             Events (aCloudflare.* and aAnalytics.Track listeners), DailyReports (aAnalytics.PageStats,
+                             aAnalytics.NotFoundReport)
 src/Doctor/                  Doctor (read-only checks, shared by aa:doctor and the page), Probe (HTTP self-check, Guzzle)
 src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
 src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
@@ -149,6 +153,27 @@ Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Ga
   probe posts a body that fails the schema (400) with the site's own Origin. The client IP check judges the manager's
   own request (page only); the `EVO_SITE_URL` check is CLI only (a page always has its host). Scheduler thresholds
   follow the core's `SchedulerHealthService` (90/180 s).
+- **Contract with aCloudflare** (`src/Contract`): `aanalytics.signals` is bound in `register()` (not when disabled);
+  its signatures are the contract (a test pins them), and changing one means a `VERSION` bump. Every method swallows
+  errors and answers null or `[]`. `record()` buffers a `Record::SIGNAL` (`aa_signals`, packed IP in the row,
+  UA only as `ua_hash`, origin `contract`); `humanPageviews`/`pageStats` read rollups (whole days), `notFoundReport`
+  raw 404 server hits, `vitalsSummary` raw vitals of the last 28 days (`metric => p75`, nearest rank), `actorScore` `aa_actors` by
+  `Ip::actorKey()` (hex of the packed IP, or CIDR for a subnet). In a console `record()` and `Track` flush the buffer
+  at once (the core's deferred flush is a shutdown function). `humanPageviews` host: null = all sites, a host of
+  this site = the current site, else null.
+- **Using `acloudflare.edge`**: always through `Contract\Edge::get()/call()`, which require `contractVersion() >= 1`
+  (an old, broken or method-less binding is absent). Only `Ip::edgeNormalised()` stays a bare `bound()` check: the
+  request is normalised in aCloudflare's autoload whatever the binding's version.
+- **String events**: Laravel spreads an array payload into arguments, so dispatch as `dispatch($name, [$payload])`;
+  `Events::payload()` also maps a bare associative payload back by key order. Listeners are registered once per
+  dispatcher (WeakMap) in every context, return void (except `CollectBypass`) and swallow errors. `Purged` writes
+  `aa_annotations` kind `purge` (not deletable from the page); `IpActioned` upserts `aa_actors` (block/challenge;
+  unblock/allow/lift/clear/none return it to `observe`) plus an `edge` evidence row; `Track` buffers an `aa_events`
+  row with no beacon id (no claim), the visitor hash on front-end requests only, and never stores `user_id`.
+  `aa:report` (03:50) dispatches yesterday's `aAnalytics.PageStats`/`NotFoundReport` per site once (watermark
+  `report:daily` in `aa_rollup_state`), after a rollup pass.
+- **`app()` is `evo()`** in the CMS helpers (and the test stub has no `runningInConsole()`): ask
+  `Container::getInstance()` or the provider's `$this->app` for container-only methods.
 - **Soft integrations only**: string class names, `class_exists`, `Schema::hasTable` and `app()->bound()` inside
   try/catch. No sibling package goes in `require`.
 

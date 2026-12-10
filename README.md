@@ -103,6 +103,7 @@ The scheduler runs these through the same `schedule:run` cron line:
 | `aa:rollup` | every 5 minutes | Recomputes the daily rollups for the days that changed. Running it twice changes nothing. |
 | `aa:partitions` | daily, 03:15 | MySQL/MariaDB only: keeps daily partitions of the raw tables ready. Converts only empty tables; `--init` converts tables that already hold rows (this rewrites them). |
 | `aa:prune` | daily, 03:30 | Rolls up, then removes raw rows past `retention.raw_days` (default 60) and security rows past `retention.security_days` (default 14). Drops partitions where they exist, otherwise deletes in batches. Rollups are kept. |
+| `aa:report` | daily, 03:50 | Dispatches yesterday's `aAnalytics.PageStats` and `aAnalytics.NotFoundReport` events for other packages, once per day (`--day=Y-m-d`, `--force`). |
 | `aa:erase --visitor=<id>` | by hand | Cookie mode only: deletes one visitor's raw rows and identity links, then recomputes the days they touched. |
 
 Reports over date ranges read the rollups, so they trail the raw data by at most one rollup pass. The live view reads
@@ -122,6 +123,21 @@ script answer without a cookie and uncached (it asks the site over HTTP; `--no-h
 request is seen with its real IP rather than a Cloudflare or proxy address (page only), `EVO_SITE_URL` in the CLI, and
 whether the core's `track_visitors` or `OnLogPageHit` plugins are still on (aAnalytics uses neither). `aa:doctor` exits
 with 1 when a check fails.
+
+## For other packages
+
+aAnalytics requires no sibling package and references none of their classes. Other packages, aCloudflare first, use
+it through a container binding and string-named events with array payloads:
+
+- `app('aanalytics.signals')` (check `app()->bound()` and `contractVersion()`, currently 1): `record($kind, $context)`
+  buffers a security signal; `humanPageviews()`, `pageStats()`, `notFoundReport()`, `vitalsSummary()` and
+  `actorScore()` read the numbers.
+- `event('aAnalytics.Track', [['name' => 'order.paid', 'props' => ['plan' => 'pro'], 'value' => 49.5]])` records a
+  server-side event (pass the payload wrapped in an array: Laravel spreads the outer array into arguments).
+- From aCloudflare: `aCloudflare.CollectBypass` gets the collector and script paths, `aCloudflare.Purged` becomes a
+  chart annotation, `aCloudflare.IpActioned` marks the actor as handled at the edge.
+- Without aCloudflare everything works: the country comes from GeoIP (when configured), server hits count as usual,
+  and annotations are manual.
 
 ## Development
 

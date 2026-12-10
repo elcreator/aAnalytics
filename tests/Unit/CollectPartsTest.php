@@ -109,6 +109,11 @@ it('takes the country from aCloudflare, then CF-IPCountry from a Cloudflare peer
         ->and(Enricher::iso('XX'))->toBe('');
 
     $this->app->instance(Ip::EDGE_BINDING, new class {
+        public function contractVersion(): int
+        {
+            return 1;
+        }
+
         public function visitorCountry(): ?string
         {
             return 'ua';
