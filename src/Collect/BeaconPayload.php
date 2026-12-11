@@ -17,7 +17,7 @@ use Elcreator\aAnalytics\Support\Redactor;
  *
  * and, by kind:
  *
- * - `pv`: `d` doc id, `u` page URL or path, `r` referrer URL, `s` screen class (xs|sm|md|lg|xl),
+ * - `pv`: `d` doc id, `u` page URL or path (e.js sends click-id values such as `gclid` as `1`), `r` referrer URL, `s` screen class (xs|sm|md|lg|xl),
  *         `l` language, `ch` client hints `{m: mobile bool, p: platform}`
  * - `en`: `pid` id of the pageview beacon, `e` visible milliseconds, `p` max scroll percent
  * - `ev`: `d`, `u`, `n` name (`[A-Za-z0-9_.:-]`, up to 64), `pr` flat props object, `v` numeric value

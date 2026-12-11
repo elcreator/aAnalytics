@@ -19,12 +19,17 @@ database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 
                              salts, sessions_live, identities, rollup_state, beacons), 000003 aa_*_daily rollups, 000004 permissions
 lang/en/global.php           the only locale; edited by hand
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
+resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 1536 bytes gzip -9 (test)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job`. boot(): migrations, lang, module,
-                             collector route (front end only)
+                             collector route, then capture (front end only): script route, listeners, snippet,
+                             Blade directive, Latte extension
+src/Capture/                 Beacon (the one tag renderer), Injector, Listeners (OnWebPagePrerender, OnWebPageInit,
+                             OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
 src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag, channel stub),
                              OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter
 src/Console/                 SaltCommand (aa:salt), Schedules (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
+src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
 src/Http/routes.php          manager module routes (placeholder until the manager module card)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
 src/Support/                 Config, Lang, Permissions; privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
@@ -50,6 +55,21 @@ Planned directories (`Classify`, `Rollup`, `Security`, `Goals`, `Integrations`, 
 - **Idempotency**: `DbWriter` claims each beacon id in `aa_beacons` (`insertOrIgnore`, same transaction as the inserts)
   before touching sessions; a taken id is skipped. Not a unique key on the raw tables, whose unique keys must include
   `ts`. Engagement (`en`) updates the pageview hit by `aa_hits.beacon` (raise only, within a day).
+- **Beacon tag**: every way in (injector, `[[aaBeacon]]`, `@aaBeacon`, `{aaBeacon}`, `Beacon::tag()`) renders through
+  `Capture\Beacon::tag()`, so `Beacon::present()` finds a tag already on the page and the injector adds none. The doc
+  id is printed (the injector runs after the parser), `data-e` carries the collector URL, paths get `base_url` in front.
+  For a manager the injector strips a tag a cached snippet left in the page; never decide that inside the snippet.
+  Injection only for text/html (core's sent header, then `contentTypes`, then `documentObject.contentType`) and never
+  for a body that is valid JSON.
+- **e.js** must keep to the wire format; every item gets a fresh `id` (engagement carries `pid`). Click-id values are
+  replaced by `1` client-side. DNT/GPC go as flags; the policy is the server's. Size budget is tested: trim before
+  adding features.
+- **Server hits and 404s** (`ServerCapture`): the events only note the request and schedule one deferred `finish()`,
+  which reads `http_response_code()` (seam: `ServerCapture::$status`) and writes at most one row: a 404 seen via
+  `OnPageNotFound` (never sampled, `doc_id` 0), else the noted document hit with its final status. A router's 200/301
+  on `OnPageNotFound` writes nothing. Kind `Record::SERVER`, `source` `server`, or `security` when aCloudflare's
+  `htmlEdgeCached()` is true (never a pageview); no beacon id, so no claim and no session. Listeners return void and
+  swallow errors (a `false` would stop the dispatcher).
 - **Jobs are names, not classes.** A queue row stores `{job, payload}`, and `Queue\Jobs` maps the name to a `Job`
   class. Register a job before anything dispatches it (in the provider, guarded). An unknown name throws, both on
   dispatch and in the worker. `SystemQueue` dedupes only a still-`queued` row with the same job and payload hash
@@ -98,9 +118,13 @@ EVO_CORE_PATH_TEST=<core with dev deps> php <core>/vendor/pestphp/pest/bin/pest 
 
 `tests/bootstrap.php` stubs `evo()` (`AanalyticsTestCore`) and provides `AanalyticsTestContainer`, which records
 `registerRoutingModule()` calls and answers `runningInConsole()`. Helpers live in `tests/helpers.php`:
-`aanalyticsBoot()` (fresh SQLite plus migrations, resets the buffer and rate limiter), `aanalyticsRunDeferred()` (runs
+`aanalyticsBoot()` (fresh SQLite plus migrations, resets the buffer, rate limiter, `ServerCapture` and the stub core's
+document fields), `aanalyticsRunDeferred()` (runs
 what `AanalyticsTestCore::deferAfterResponse()` recorded), `aanalyticsMigrate('up'|'down')`, `aanalyticsCreateAclTables()`
 and `aanalyticsCreateSystemTasksTable()`.
+The stub core carries `documentIdentifier`, `documentOutput`, `documentObject`, `contentTypes` and
+`AanalyticsTestCore::$manager`; the container records `addSnippet()`. The Latte test loads Latte from a sibling
+`../aLatteX/vendor` and is skipped when that is absent.
 
 ## Conventions
 

@@ -27,6 +27,17 @@ final class AanalyticsTestCore
     /** @var list<callable> after-response callbacks, run by `aanalyticsRunDeferred()` */
     public static array $deferred = [];
 
+    /** What `getLoginUserID('mgr')` answers: a signed-in manager's id, or false. */
+    public static int|false $manager = false;
+
+    public $documentIdentifier = 0;
+
+    public $documentOutput = '';
+
+    public $documentObject = [];
+
+    public $contentTypes = [];
+
     public function getInstance(): self
     {
         return self::$instance ??= new self();
@@ -59,7 +70,12 @@ final class AanalyticsTestCore
 
     public function getLoginUserID($context = '')
     {
-        return false;
+        return $context === 'mgr' ? self::$manager : false;
+    }
+
+    public function isFrontend(): bool
+    {
+        return true;
     }
 }
 
@@ -75,6 +91,14 @@ final class AanalyticsTestContainer extends \Illuminate\Container\Container
 
     /** @var list<array{string, string, string}> */
     public array $modules = [];
+
+    /** @var array<string, mixed> snippets registered through `addSnippet()` */
+    public array $snippets = [];
+
+    public function addSnippet($name, $phpCode, $namespace = '#', array $defaultParams = [])
+    {
+        $this->snippets[$namespace . $name] = $phpCode;
+    }
 
     public function runningInConsole(): bool
     {

@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Writes one request's records: claims every beacon id in `aa_beacons` (a taken id means a
- * retried beacon, which is skipped), extends sessions for pageviews, then one multi-row INSERT
+ * retried beacon, which is skipped; server hits carry none), extends sessions for pageviews, then one multi-row INSERT
  * per raw table. Engagement items update the pageview hit they name. All in one transaction, so
  * a failed insert does not burn the ids.
  */
@@ -87,6 +87,13 @@ final class DbWriter implements Writer
         $seen = [];
 
         foreach ($records as $record) {
+            // Server hits have no client id to retry with: nothing to claim.
+            if ($record->beacon === '') {
+                $fresh[] = $record;
+
+                continue;
+            }
+
             if (isset($seen[$record->beacon])) {
                 continue;
             }

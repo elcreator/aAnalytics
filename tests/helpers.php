@@ -53,6 +53,15 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
     AanalyticsTestCore::$config = [];
     AanalyticsTestCore::$permissions = [];
     AanalyticsTestCore::$deferred = [];
+    AanalyticsTestCore::$manager = false;
+    $evo = evo();
+    $evo->documentIdentifier = 0;
+    $evo->documentOutput = '';
+    $evo->documentObject = [];
+    $evo->contentTypes = [];
+    Elcreator\aAnalytics\Capture\ServerCapture::reset();
+    Elcreator\aAnalytics\Capture\ServerCapture::$status = null;
+    Elcreator\aAnalytics\Capture\ServerCapture::$random = null;
     Elcreator\aAnalytics\Collect\Buffer::reset();
     Elcreator\aAnalytics\Collect\RateLimiter::reset();
 

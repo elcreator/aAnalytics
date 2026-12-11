@@ -70,8 +70,20 @@ final class Collector
     /** Every column of aa_hits except ts, site_key, visitor and session, cut to the column sizes. */
     private static function hit(array $item, array $context, string $ownHost, string $lang): array
     {
-        $page = Enricher::page($item['url']);
-        $ref = Enricher::referrer($item['referrer']);
+        return ['beacon' => $item['id'], 'source' => 'beacon', 'doc_id' => $item['doc_id'], 'status' => 200]
+            + self::pageColumns($item['url'], $item['referrer'], $ownHost)
+            + self::contextColumns($context, $item['lang'] !== '' ? $item['lang'] : $lang, $item['screen']);
+    }
+
+    /**
+     * Path, redacted query, referrer, channel and UTM columns of a hit; shared with server hits.
+     *
+     * @return array<string, string>
+     */
+    public static function pageColumns(string $url, string $referrer, string $ownHost): array
+    {
+        $page = Enricher::page($url);
+        $ref = Enricher::referrer($referrer);
         $utm = [];
 
         foreach (['source', 'medium', 'campaign', 'term', 'content'] as $name) {
@@ -79,22 +91,24 @@ final class Collector
         }
 
         return [
-            'beacon' => $item['id'],
-            'source' => 'beacon',
-            'doc_id' => $item['doc_id'],
             'path' => BeaconPayload::string($page['path'], 1024),
             'query_redacted' => BeaconPayload::string($page['query'], 1024),
-            'status' => 200,
             'ref_host' => BeaconPayload::string($ref['host'], 191),
             'ref_path' => BeaconPayload::string($ref['path'], 512),
             'channel' => Enricher::channel($ref['host'], $ownHost, $page['params']),
-        ] + $utm + [
+        ] + $utm;
+    }
+
+    /** Device, browser, bot and language columns of a hit, from {@see Enricher::context()}. */
+    public static function contextColumns(array $context, string $lang, string $screen = ''): array
+    {
+        return [
             'device' => $context['device'],
             'browser' => $context['browser'],
             'os' => $context['os'],
             'country' => $context['country'],
-            'lang' => $item['lang'] !== '' ? $item['lang'] : $lang,
-            'screen_class' => $item['screen'],
+            'lang' => $lang,
+            'screen_class' => $screen,
             'is_bot' => $context['is_bot'],
             'bot_kind' => $context['bot_kind'],
             'engaged_ms' => 0,
@@ -126,7 +140,7 @@ final class Collector
     }
 
     /** The first language of Accept-Language, when the beacon sent none. */
-    private static function headerLang(Request $request): string
+    public static function headerLang(Request $request): string
     {
         $first = trim(explode(',', (string) $request->headers->get('Accept-Language', ''))[0]);
         $first = trim(explode(';', $first)[0]);

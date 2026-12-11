@@ -9,7 +9,11 @@ namespace Elcreator\aAnalytics\Collect;
  */
 final class Record
 {
+    /** A server-side hit (document request or 404): no beacon id, no claim, no session. */
+    public const SERVER = 'sv';
+
     public const TABLES = [
+        self::SERVER => 'aa_hits',
         BeaconPayload::PAGEVIEW => 'aa_hits',
         BeaconPayload::ENGAGEMENT => 'aa_hits',
         BeaconPayload::EVENT => 'aa_events',
@@ -17,8 +21,8 @@ final class Record
     ];
 
     /**
-     * @param string $kind a {@see BeaconPayload} kind
-     * @param string $beacon the item's beacon id (idempotency key)
+     * @param string $kind a {@see BeaconPayload} kind or {@see self::SERVER}
+     * @param string $beacon the item's beacon id (idempotency key); empty for server hits
      * @param string $ts `Y-m-d H:i:s` in the PHP default timezone
      * @param array<string, mixed> $row table columns, without visitor and session
      * @param string|null $target engagement only: the pageview beacon id to update
