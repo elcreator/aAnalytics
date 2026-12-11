@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * State: actors and their evidence, annotations, daily salts, live sessions, cookie-mode
- * identities and the rollup watermarks.
+ * identities, the rollup watermarks and the claimed beacon ids.
  */
 return new class extends Migration {
     public function up(): void
@@ -84,6 +84,15 @@ return new class extends Migration {
             $table->index(['last_seen'], "{$p}_last_seen");
         });
 
+        // One row per accepted beacon id: a retried beacon finds its id taken and is skipped.
+        // A separate table because a unique key on the partitioned raw tables must include `ts`.
+        $this->create('aa_beacons', function (Blueprint $table, string $p) {
+            $table->string('beacon', 40)->primary("{$p}_pk");
+            $table->dateTime('ts');
+
+            $table->index(['ts'], "{$p}_ts");
+        });
+
         // Cookie mode only: anonymous cookie id -> known user.
         $this->create('aa_identities', function (Blueprint $table, string $p) {
             $table->string('visitor_cookie', 64)->primary("{$p}_pk");
@@ -104,7 +113,7 @@ return new class extends Migration {
 
     public function down(): void
     {
-        foreach (['aa_rollup_state', 'aa_identities', 'aa_sessions_live', 'aa_salts', 'aa_annotations', 'aa_actor_evidence', 'aa_actors'] as $name) {
+        foreach (['aa_rollup_state', 'aa_identities', 'aa_beacons', 'aa_sessions_live', 'aa_salts', 'aa_annotations', 'aa_actor_evidence', 'aa_actors'] as $name) {
             Schema::dropIfExists($name);
         }
     }

@@ -16,11 +16,15 @@ responders. Observe-only by default.
 ```
 config/aAnalytics.php        merged under cms.settings.aAnalytics (Support\Config::KEY)
 database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 state (actors, evidence, annotations,
-                             salts, sessions_live, identities, rollup_state), 000003 aa_*_daily rollups, 000004 permissions
+                             salts, sessions_live, identities, rollup_state, beacons), 000003 aa_*_daily rollups, 000004 permissions
 lang/en/global.php           the only locale; edited by hand
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
-src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job`. boot(): migrations, lang, module
+src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job`. boot(): migrations, lang, module,
+                             collector route (front end only)
+src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag, channel stub),
+                             OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter
 src/Console/                 SaltCommand (aa:salt), Schedules (afterResolving(Schedule) + description guard)
+src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/routes.php          manager module routes (placeholder until the manager module card)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
 src/Support/                 Config, Lang, Permissions; privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
@@ -28,13 +32,24 @@ src/Support/                 Config, Lang, Permissions; privacy core: Ip, Salt, 
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
 
-Planned directories (`Collect`, `Classify`, `Rollup`, `Security`, `Goals`, `Integrations`, `Mcp`, `Console`,
+Planned directories (`Classify`, `Rollup`, `Security`, `Goals`, `Integrations`, `Mcp`, `Console`,
 `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
 
 ## Facts and traps
 
 - **Nothing in the response path writes to the DB.** The collector buffers and writes after the response. The
   `Dispatcher` is for background jobs (rollups, pruning, scoring) and is never called while a page is served.
+- **Collector** (`Http\CollectController`): registered straight on the router, never in the `web` group (that group
+  is the CMS global stack with StartSession). Checks run size (413), origin (403), rate (429), schema (400), then
+  privacy; accepted or dropped, the answer is an empty `204` with `Cache-Control: no-store`. No query runs before the
+  response: `Collector` builds `Record`s in memory, `Buffer` schedules one `evo()->deferAfterResponse()` flush,
+  computes visitor hashes there, strips IP and UA, and hands the records to the `Writer` (`aanalytics.writer` binding,
+  else `DbWriter`). A test asserts an empty query log at the 204.
+- **Beacon wire format** is documented in `Collect\BeaconPayload`'s docblock (short keys: `id`, `k` = pv|en|ev|vi,
+  `d`, `u`, `r`, ...). The `e.js` script must match it. Unknown keys are ignored; the body is never stored.
+- **Idempotency**: `DbWriter` claims each beacon id in `aa_beacons` (`insertOrIgnore`, same transaction as the inserts)
+  before touching sessions; a taken id is skipped. Not a unique key on the raw tables, whose unique keys must include
+  `ts`. Engagement (`en`) updates the pageview hit by `aa_hits.beacon` (raise only, within a day).
 - **Jobs are names, not classes.** A queue row stores `{job, payload}`, and `Queue\Jobs` maps the name to a `Job`
   class. Register a job before anything dispatches it (in the provider, guarded). An unknown name throws, both on
   dispatch and in the worker. `SystemQueue` dedupes only a still-`queued` row with the same job and payload hash
@@ -83,7 +98,8 @@ EVO_CORE_PATH_TEST=<core with dev deps> php <core>/vendor/pestphp/pest/bin/pest 
 
 `tests/bootstrap.php` stubs `evo()` (`AanalyticsTestCore`) and provides `AanalyticsTestContainer`, which records
 `registerRoutingModule()` calls and answers `runningInConsole()`. Helpers live in `tests/helpers.php`:
-`aanalyticsBoot()` (fresh SQLite plus migrations), `aanalyticsMigrate('up'|'down')`, `aanalyticsCreateAclTables()`
+`aanalyticsBoot()` (fresh SQLite plus migrations, resets the buffer and rate limiter), `aanalyticsRunDeferred()` (runs
+what `AanalyticsTestCore::deferAfterResponse()` recorded), `aanalyticsMigrate('up'|'down')`, `aanalyticsCreateAclTables()`
 and `aanalyticsCreateSystemTasksTable()`.
 
 ## Conventions

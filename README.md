@@ -50,6 +50,11 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 |---|---|---|
 | `collector_path` | `/_e` | where the beacon posts; deliberately neutral so blocklists leave it alone |
 | `script_path` | `/assets/e.js` | URL of the beacon script |
+| `collector.max_bytes`, `collector.max_items` | `8192`, `20` | largest beacon body accepted, and the most items in one beacon |
+| `collector.rate_limit` | `120` | beacons per minute per client IP (APCu when enabled, else per-process memory); `0` turns it off |
+| `collector.hosts` | `[]` | extra hosts whose pages may send beacons (the request's own host and `site_url` always may) |
+| `collector.require_origin` | `true` | refuse a beacon with neither `Origin` nor `Referer` |
+| `geoip.database` | `''` | without aCloudflare: path to a MaxMind GeoLite2/GeoIP2 Country database (needs `geoip2/geoip2`) |
 | `retention.raw_days` | `60` | days raw hits, events and vitals are kept (rollups are kept indefinitely) |
 | `retention.security_days` | `14` | days security signals, which hold raw IPs, are kept |
 | `privacy.dnt`, `privacy.gpc` | `aggregate` | `aggregate` counts without a visitor hash, `drop` does not count, `ignore` treats the request like any other |
@@ -66,6 +71,10 @@ Visitors are counted with a hash of the daily salt, the site key, the IP and the
 salt is random, and `aa:salt` deletes it the next day, so a hash cannot be turned back into an IP or linked to the same
 visitor on another day. The CMS scheduler runs `aa:salt` every hour; it only acts when the day has changed. The site's
 `schedule:run` cron line must be active. A session ends after 30 minutes of inactivity, and at midnight.
+
+The collector endpoint is registered outside the CMS session middleware and sets no cookie itself. It answers `204` before anything
+is written: the hits of a request are written in one batch after the response has been sent. Request bodies are never
+stored, and query strings are stored only after redaction.
 
 ## Development
 

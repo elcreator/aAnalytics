@@ -52,12 +52,24 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
 
     AanalyticsTestCore::$config = [];
     AanalyticsTestCore::$permissions = [];
+    AanalyticsTestCore::$deferred = [];
+    Elcreator\aAnalytics\Collect\Buffer::reset();
+    Elcreator\aAnalytics\Collect\RateLimiter::reset();
 
     if ($migrate) {
         aanalyticsMigrate();
     }
 
     return $container;
+}
+
+/** Run what the code deferred until after the response, as the CMS would at shutdown. */
+function aanalyticsRunDeferred(): void
+{
+    while (AanalyticsTestCore::$deferred !== []) {
+        $callback = array_shift(AanalyticsTestCore::$deferred);
+        $callback();
+    }
 }
 
 function aanalyticsMigrate(string $direction = 'up'): void
