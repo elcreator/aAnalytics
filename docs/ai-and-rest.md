@@ -4,7 +4,7 @@
 
 With eMCP installed, agents get `analytics.overview`, `analytics.pages`, `analytics.sources`, `analytics.events`,
 `analytics.goals`, `analytics.vitals`, `analytics.bots` (permission `aanalytics`), `security.threats`,
-`security.actor` (`aanalytics_security`, raw IPs) and `security.action` (`aanalytics_manage`, an eMCP write tool; a
+`security.actor` (`aanalytics_security`, raw IPs) and `security.action` (`aanalytics_manage` and `aanalytics_security`, an eMCP write tool; a
 block in `auto` mode also needs eMCP's destructive permission). The agent skill is `skills/aanalytics/SKILL.md`.
 `mcp.enable` turns the tools off, `mcp.server` picks the eMCP server (default `content`).
 

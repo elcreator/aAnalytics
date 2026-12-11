@@ -286,6 +286,11 @@ final class ManagerController
     /** allow / challenge / block / unblock with a reason (and a ttl in seconds for the timed ones). */
     public function securityAction(Request $request): BaseResponse
     {
+        // Acting on actors needs seeing them.
+        if (!self::may(Permissions::SECURITY)) {
+            return self::fail('forbidden', 403);
+        }
+
         if ($refusal = self::refuse($request)) {
             return $refusal;
         }

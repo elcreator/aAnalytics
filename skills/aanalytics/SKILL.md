@@ -39,7 +39,7 @@ the Analytics page) or for document edits (use the `evolution-cms-mcp` skill).
   `tools/list` contains `analytics.*` and `security.*` tools; otherwise install
   `php artisan package:installrequire elcreator/aanalytics "*"`.
 - The role has `aanalytics` for `analytics.*`, `aanalytics_security` for
-  `security.threats` / `security.actor` (raw IPs) and `aanalytics_manage` for
+  `security.threats` / `security.actor` (raw IPs) and `aanalytics_manage` plus `aanalytics_security` for
   `security.action`. A tool the manager may not use is not listed.
 - Read tools need `mcp:read`, `mcp:call`. `security.action` needs write tools
   enabled in **Tools → MCP settings** plus `mcp:write`; a block while the security

@@ -65,7 +65,7 @@ The migration adds three manager permissions and gives them to the Administrator
 |---|---|
 | `aanalytics` | viewing analytics |
 | `aanalytics_security` | viewing security signals and actors, which include IP addresses |
-| `aanalytics_manage` | changing settings and security responses |
+| `aanalytics_manage` | changing settings; with `aanalytics_security` also security responses (allow, challenge, block, unblock) |
 
 Settings are in [Configuration](docs/configuration.md).
 

@@ -223,7 +223,7 @@ it('shows threats and one actor with raw IPs to the security permission only', f
 });
 
 it('acts on an actor as the impersonated manager and says when observe mode does not enforce it', function () {
-    AanalyticsTestCore::$permissions = [Permissions::MANAGE];
+    AanalyticsTestCore::$permissions = [Permissions::MANAGE, Permissions::SECURITY];
     AanalyticsTestCore::$manager = 7;
 
     $result = Operations::run('security.action', ['target' => '203.0.113.9', 'action' => 'block', 'reason' => 'probing', 'ttl' => 3600, 'user' => 1]);
@@ -241,9 +241,23 @@ it('acts on an actor as the impersonated manager and says when observe mode does
         ->and(fn () => Operations::run('security.action', ['target' => 'not-an-ip', 'action' => 'block', 'reason' => 'x']))->toThrow(ApiException::class);
 });
 
+it('lets only a role with both manage and security permissions act on an actor', function () {
+    $args = ['target' => '203.0.113.9', 'action' => 'block', 'reason' => 'probing'];
+
+    foreach ([[Permissions::MANAGE], [Permissions::SECURITY], [Permissions::VIEW, Permissions::MANAGE]] as $permissions) {
+        AanalyticsTestCore::$permissions = $permissions;
+        expect(Operations::permitted('security.action'))->toBeFalse()
+            ->and(fn () => Operations::run('security.action', $args))->toThrow(ApiException::class);
+    }
+
+    AanalyticsTestCore::$permissions = [Permissions::MANAGE, Permissions::SECURITY];
+    expect(Operations::permitted('security.action'))->toBeTrue()
+        ->and(Operations::run('security.action', $args)['done'])->toBeTrue();
+});
+
 it('needs the destructive permission for a block in auto mode, never downgrading it', function () {
     $this->app['config']->set(Config::KEY . '.security.mode', 'auto');
-    AanalyticsTestCore::$permissions = [Permissions::MANAGE];
+    AanalyticsTestCore::$permissions = [Permissions::MANAGE, Permissions::SECURITY];
     Operations::$callGate = 'Missing\\CallPermissions';
 
     try {
