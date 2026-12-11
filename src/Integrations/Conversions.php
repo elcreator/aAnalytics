@@ -21,6 +21,7 @@ use Illuminate\Contracts\Events\Dispatcher;
  *   payload's `ip` and `user_agent` only feed the visitor hash.
  * - aFina: `afina.WebhookRejected` and `afina.PaymentAttemptRefused` -> signals; its outbox
  *   messages go through {@see AFina}.
+ * - aVoucher: `aVoucher.CodeRejected` -> `voucher_rejected` signal (reason only, never the code).
  *
  * Registered once per dispatcher in every context (orders and webhooks arrive in the manager
  * and in workers too); handlers return nothing and swallow errors.
@@ -43,6 +44,11 @@ final class Conversions
         'afina.WebhookRejected' => 'afina_webhook_rejected',
         'afina.PaymentAttemptRefused' => 'afina_payment_refused',
     ];
+
+    public const VOUCHER_EVENT = 'aVoucher.CodeRejected';
+
+    /** Signal kind of a rejected voucher code (scored by CodeGuessing); the code itself is never kept. */
+    public const VOUCHER_SIGNAL = 'voucher_rejected';
 
     /** @var \WeakMap<Dispatcher, true>|null */
     private static ?\WeakMap $registered = null;
@@ -71,6 +77,10 @@ final class Conversions
                 self::afinaSignal($kind, $args);
             });
         }
+
+        $events->listen(self::VOUCHER_EVENT, static function (...$args): void {
+            self::softSignal(self::VOUCHER_SIGNAL, $args, 'avoucher', ['ip' => ['ip', 'client_ip'], 'path' => ['path', 'url'], 'reason' => ['reason', 'status']]);
+        });
     }
 
     public static function orderCreated(mixed ...$args): void
@@ -123,11 +133,23 @@ final class Conversions
     /** @param list<mixed> $args */
     public static function afinaSignal(string $kind, array $args): void
     {
+        self::softSignal($kind, $args, 'afina', ['ip' => ['ip', 'client_ip'], 'path' => ['path', 'url'], 'provider' => ['provider', 'gateway'], 'reason' => ['reason', 'code']]);
+    }
+
+    /**
+     * A sibling's string event -> one signal with only the whitelisted fields (`$fields`:
+     * context key => payload names to try).
+     *
+     * @param list<mixed> $args
+     * @param array<string, list<string>> $fields
+     */
+    public static function softSignal(string $kind, array $args, string $source, array $fields): void
+    {
         try {
             $payload = self::first($args);
-            $context = ['severity' => 1, 'source' => 'afina'];
+            $context = ['severity' => 1, 'source' => $source];
 
-            foreach (['ip' => ['ip', 'client_ip'], 'path' => ['path', 'url'], 'provider' => ['provider', 'gateway'], 'reason' => ['reason', 'code']] as $key => $names) {
+            foreach ($fields as $key => $names) {
                 $value = self::field($payload, $names);
 
                 if (is_string($value) && $value !== '') {
@@ -137,7 +159,7 @@ final class Conversions
 
             (new Signals())->record($kind, $context);
         } catch (\Throwable) {
-            // The webhook answer goes out anyway.
+            // The sibling's answer goes out anyway.
         }
     }
 

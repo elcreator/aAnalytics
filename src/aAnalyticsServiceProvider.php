@@ -13,6 +13,7 @@ use Elcreator\aAnalytics\Console\PruneCommand;
 use Elcreator\aAnalytics\Console\ReportCommand;
 use Elcreator\aAnalytics\Console\RollupCommand;
 use Elcreator\aAnalytics\Console\SaltCommand;
+use Elcreator\aAnalytics\Console\ScoreCommand;
 use Elcreator\aAnalytics\Console\Schedules;
 use Elcreator\aAnalytics\Console\VerifyBotsCommand;
 use Elcreator\aAnalytics\Contract\Events;
@@ -28,6 +29,8 @@ use Elcreator\aAnalytics\Queue\SystemQueue;
 use Elcreator\aAnalytics\Queue\SystemTaskHandler;
 use Elcreator\aAnalytics\Retention\PruneJob;
 use Elcreator\aAnalytics\Rollup\RollupJob;
+use Elcreator\aAnalytics\Security\LoginPipe;
+use Elcreator\aAnalytics\Security\ScoreJob;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Permissions;
 use EvolutionCMS\ServiceProvider;
@@ -55,6 +58,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
         $this->registerTaskType();
         $this->registerJobs();
         $this->registerSignals();
+        $this->registerLoginPipe();
     }
 
     public function boot(): void
@@ -108,7 +112,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     /** Before any boot: a worker resolves and runs a queued job without booting the module. */
     protected function registerJobs(): void
     {
-        foreach ([RollupJob::NAME => RollupJob::class, PruneJob::NAME => PruneJob::class, VerifyJob::NAME => VerifyJob::class] as $name => $class) {
+        foreach ([RollupJob::NAME => RollupJob::class, PruneJob::NAME => PruneJob::class, VerifyJob::NAME => VerifyJob::class, ScoreJob::NAME => ScoreJob::class] as $name => $class) {
             if (!Jobs::has($name)) {
                 Jobs::register($name, $class);
             }
@@ -122,7 +126,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class, ScoreCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);
@@ -131,6 +135,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
         Schedules::cron($this->app, PruneCommand::NAME, PruneCommand::CRON);
         Schedules::cron($this->app, ReportCommand::NAME, ReportCommand::CRON);
         Schedules::cron($this->app, VerifyBotsCommand::NAME, VerifyBotsCommand::CRON);
+        Schedules::cron($this->app, ScoreCommand::NAME, ScoreCommand::CRON);
     }
 
     /**
@@ -144,6 +149,17 @@ class aAnalyticsServiceProvider extends ServiceProvider
         }
 
         $this->app->singleton(Signals::BINDING, static fn () => new Signals());
+    }
+
+    /**
+     * The failed-login sensor on the core login pipeline, in every context (manager and web
+     * logins alike). In `register()`: the pipeline reads its config when a login runs.
+     */
+    protected function registerLoginPipe(): void
+    {
+        if (Config::isEnabled() && $this->app->bound('config')) {
+            LoginPipe::install($this->app['config']);
+        }
     }
 
     /**

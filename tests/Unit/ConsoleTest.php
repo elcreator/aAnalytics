@@ -40,7 +40,7 @@ it('schedules aa:salt hourly and the rollup, partition and prune passes exactly 
     $schedule = $app->make(Schedule::class);
     $app->make(Schedule::class);
 
-    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME, 'aa:rollup', 'aa:partitions', 'aa:prune', 'aa:report', 'aa:verify-bots'])
+    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME, 'aa:rollup', 'aa:partitions', 'aa:prune', 'aa:report', 'aa:verify-bots', 'aa:score'])
         ->and($schedule->events()[0]->expression)->toBe(SaltCommand::CRON);
 });
 
@@ -54,7 +54,7 @@ it('schedules aa:salt when the scheduler was resolved before the provider booted
     $provider->boot();
     $app->make(Schedule::class);
 
-    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME, 'aa:rollup', 'aa:partitions', 'aa:prune', 'aa:report', 'aa:verify-bots']);
+    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME, 'aa:rollup', 'aa:partitions', 'aa:prune', 'aa:report', 'aa:verify-bots', 'aa:score']);
 });
 
 it('rotates the salt, deletes older ones and purges idle sessions', function () {

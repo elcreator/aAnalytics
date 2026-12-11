@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
  *   the day of the last rollup pass, so nothing is deleted before it was rolled up (and no
  *   half-pruned day is ever recomputed into a wrong rollup; see {@see Runner::floor()}).
  * - aa_signals, aa_actor_evidence and aa_bot_checks (raw IPs, evidence about them):
- *   `retention.security_days`.
+ *   `retention.security_days`; so are aa_actors not seen since, unless an edge action on them
+ *   is still running (a block without expiry stays).
  * - aa_beacons (retry claims): a couple of days; a retry never comes later than that.
  *
  * Partitioned tables drop whole partitions first; a batched DELETE by id then removes whatever
@@ -50,7 +51,7 @@ final class Pruner
             'aa_beacons' => [self::shift($today, -self::CLAIM_DAYS), 'beacon'],
         ];
 
-        $result = [];
+        $result = ['aa_actors' => ['cutoff' => $security, 'rows' => $this->pruneActors($security . ' 00:00:00', $now), 'partitions' => 0]];
 
         foreach ($plan as $table => [$cutoff, $key]) {
             if ($cutoff === null) {
@@ -84,6 +85,34 @@ final class Pruner
             }
 
             $deleted += DB::table($table)->whereIn($key, $keys)->where('ts', '<', $before)->delete();
+        } while (count($keys) === self::BATCH);
+
+        return $deleted;
+    }
+
+    /**
+     * Actors (IPs in hex, their scores) not seen since the security cutoff, unless an edge
+     * action on them is still running.
+     */
+    public function pruneActors(string $before, \DateTimeInterface $now): int
+    {
+        $stamp = Carbon::instance($now)->format('Y-m-d H:i:s');
+        $deleted = 0;
+
+        do {
+            $keys = DB::table('aa_actors')
+                ->where('last_seen', '<', $before)
+                ->where(static fn ($q) => $q->where('status', 'observe')->orWhere(static fn ($q) => $q->whereNotNull('status_until')->where('status_until', '<', $stamp)))
+                ->orderBy('key')
+                ->limit(self::BATCH)
+                ->pluck('key')
+                ->all();
+
+            if ($keys === []) {
+                break;
+            }
+
+            $deleted += DB::table('aa_actors')->whereIn('key', $keys)->delete();
         } while (count($keys) === self::BATCH);
 
         return $deleted;

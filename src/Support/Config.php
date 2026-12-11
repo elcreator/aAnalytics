@@ -274,6 +274,90 @@ final class Config
         return in_array($mode, self::SECURITY_MODES, true) ? $mode : 'observe';
     }
 
+    /** Detector thresholds and windows: each key falls back to its default on its own (the merge is shallow). */
+    public const SECURITY_THRESHOLDS = [
+        'not_found_window' => 600,
+        'not_found_count' => 20,
+        'not_found_ratio' => 0.5,
+        'login_window' => 900,
+        'login_ip' => 10,
+        'login_users_per_ip' => 5,
+        'login_ips_per_user' => 5,
+        'login_success_after' => 5,
+        'code_window' => 900,
+        'code_count' => 5,
+    ];
+
+    public const SECURITY_RATE = ['hits' => 120, 'paths' => 60, 'sequential' => 20];
+
+    public static function securitySensors(): bool
+    {
+        return (bool) static::get('security.sensors', true);
+    }
+
+    public static function securityLoginPipe(): bool
+    {
+        return (bool) static::get('security.login_pipe', true);
+    }
+
+    /** A positive threshold or window; a non-positive or missing value is the default. */
+    public static function securityThreshold(string $name): float
+    {
+        $default = self::SECURITY_THRESHOLDS[$name] ?? 0;
+        $value = static::get('security.thresholds.' . $name, $default);
+
+        return is_numeric($value) && (float) $value > 0 ? (float) $value : (float) $default;
+    }
+
+    /** Per minute and IP; 0 turns one check off. */
+    public static function securityRate(string $name): int
+    {
+        $value = static::get('security.rate.' . $name, self::SECURITY_RATE[$name] ?? 0);
+
+        return is_numeric($value) ? max(0, (int) $value) : (self::SECURITY_RATE[$name] ?? 0);
+    }
+
+    /** @return array{weight?: int, half_life?: int, enable?: bool} */
+    public static function securityDetector(string $name): array
+    {
+        $raw = static::get('security.detectors.' . $name, []);
+
+        if (!is_array($raw)) {
+            return [];
+        }
+
+        $out = [];
+
+        if (is_numeric($raw['weight'] ?? null)) {
+            $out['weight'] = (int) $raw['weight'];
+        }
+
+        if (is_numeric($raw['half_life'] ?? null) && (int) $raw['half_life'] > 0) {
+            $out['half_life'] = (int) $raw['half_life'];
+        }
+
+        if (array_key_exists('enable', $raw)) {
+            $out['enable'] = (bool) $raw['enable'];
+        }
+
+        return $out;
+    }
+
+    public static function securityFormMinSeconds(): int
+    {
+        return max(0, (int) static::get('security.form.min_seconds', 3));
+    }
+
+    public static function securityFormMaxLinks(): int
+    {
+        return max(0, (int) static::get('security.form.max_links', 3));
+    }
+
+    public static function securityScoreBatch(): int
+    {
+        return max(100, min(50000, (int) static::get('security.score_batch', 5000)));
+    }
+
     public static function queueDriver(): string
     {
         $driver = strtolower(trim((string) static::get('queue.driver', 'auto')));

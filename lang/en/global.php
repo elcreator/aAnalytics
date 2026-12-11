@@ -279,4 +279,5 @@ return [
     'bot_check_fail' => 'failed (impersonator)',
     'verify_bots_off' => 'Bot verification is off (bots.verify).',
     'verify_bots_done' => 'Bot verification: :ips IP(s), :looked_up looked up, :ok verified, :fail failed, :unknown left for later, :hits hit(s) updated.',
+    'score_done' => 'Security scoring: :signals signal(s), :deltas score change(s) for :actors actor(s), :refreshed decayed score(s) refreshed.',
 ];

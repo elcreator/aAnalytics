@@ -30,6 +30,9 @@ final class Record
      * @param string $ts `Y-m-d H:i:s` in the PHP default timezone
      * @param array<string, mixed> $row table columns, without visitor and session
      * @param string|null $target engagement only: the pageview beacon id to update
+     * @param array<string, mixed>|null $security server hits: what the inline sensors need (IP,
+     *        user agent, method, raw query, a few headers), whatever the privacy outcome; in
+     *        memory only, dropped with the IP
      */
     public function __construct(
         public readonly string $kind,
@@ -41,6 +44,7 @@ final class Record
         public ?string $ip = null,
         public ?string $userAgent = null,
         public ?string $visitor = null,
+        public ?array $security = null,
     ) {
     }
 

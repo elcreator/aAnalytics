@@ -68,6 +68,9 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
     Elcreator\aAnalytics\Capture\ServerCapture::$random = null;
     Elcreator\aAnalytics\Collect\Buffer::reset();
     Elcreator\aAnalytics\Collect\RateLimiter::reset();
+    Elcreator\aAnalytics\Security\RateCounter::reset();
+    Elcreator\aAnalytics\Security\Patterns::reset();
+    Elcreator\aAnalytics\Security\FormGuard::$clock = null;
 
     if ($migrate) {
         aanalyticsMigrate();
@@ -115,6 +118,7 @@ function aanalyticsRunCommand(string $name, array $arguments = []): array
         'aa:doctor' => Elcreator\aAnalytics\Console\DoctorCommand::class,
         'aa:report' => Elcreator\aAnalytics\Console\ReportCommand::class,
         'aa:verify-bots' => Elcreator\aAnalytics\Console\VerifyBotsCommand::class,
+        'aa:score' => Elcreator\aAnalytics\Console\ScoreCommand::class,
     ];
     $command = new $classes[$name]();
     $command->setLaravel(Illuminate\Container\Container::getInstance());
