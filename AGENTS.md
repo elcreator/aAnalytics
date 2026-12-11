@@ -16,7 +16,8 @@ responders. Observe-only by default.
 ```
 config/aAnalytics.php        merged under cms.settings.aAnalytics (Support\Config::KEY)
 database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 state (actors, evidence, annotations,
-                             salts, sessions_live, identities, rollup_state, beacons), 000003 aa_*_daily rollups, 000004 permissions
+                             salts, sessions_live, identities, rollup_state, beacons), 000003 aa_*_daily rollups
+                             (incl. aa_totals_daily), 000004 permissions
 lang/en/global.php           the only locale; edited by hand
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 1536 bytes gzip -9 (test)
@@ -27,18 +28,23 @@ src/Capture/                 Beacon (the one tag renderer), Injector, Listeners 
                              OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
 src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag, channel stub),
                              OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter
-src/Console/                 SaltCommand (aa:salt), Schedules (afterResolving(Schedule) + description guard)
+src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
+                             PartitionsCommand (aa:partitions), EraseCommand (aa:erase), Schedules
+                             (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
 src/Http/routes.php          manager module routes (placeholder until the manager module card)
+src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
+src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
+src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
+                             -> dirty days -> replace), RollupJob (`rollup`)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
 src/Support/                 Config, Lang, Permissions; privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
                              (+ SessionStore, DbSessionStore), Privacy (DNT/GPC), Redactor
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
 
-Planned directories (`Classify`, `Rollup`, `Security`, `Goals`, `Integrations`, `Mcp`, `Console`,
-`Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
+Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
 
 ## Facts and traps
 
@@ -81,8 +87,22 @@ Planned directories (`Classify`, `Rollup`, `Security`, `Goals`, `Integrations`, 
 - **Raw tables are partition-ready.** `ts` is DATETIME, because MySQL refuses `TO_DAYS()` on a TIMESTAMP partition key.
   There are no foreign keys. On mysql/mariadb the PK is `(id, ts)`; on SQLite the PK is plain `id`. Every future
   unique key on these tables must include `ts`.
-- **Rollups** have unique `(day, site_key, dim_hash)`, where `dim_hash` is BINARY(8) over the dimension tuple. The
-  dimension columns are NOT NULL with defaults. Upsert on that key.
+- **Rollups** have unique `(day, site_key, dim_hash)`, where `dim_hash` is BINARY(8) over the dimension tuple
+  (`Rollup\Day::dimHash`). The dimension columns are NOT NULL with defaults.
+- **Rollups are recomputed, never incremented.** The watermark (`aa_rollup_state.last_id` per raw table) only picks
+  the dirty days: from the oldest `ts` above it through today, plus always yesterday and today (engagement UPDATEs
+  hits up to 24 h old without a new id). Each dirty (site, day) is rebuilt by `Day` and its rows replaced in one
+  transaction. `last_ts` is the time of the pass. Days before `Runner::floor()` (today - raw_days) are never
+  recomputed: their raw rows may be pruned and the rollups are kept forever.
+- **Pageviews** = `Rollup\Pageviews::scope()`: `source='beacon'`, not `is_bot`, not the `error_page` document
+  (unless it equals `site_start`: a stock install seeds both as 1). Rollups
+  and `Query::live()` share it. Sessions, entries and bounces come from `aa_hits.session`, not `aa_sessions_live`
+  (purged hourly); a session is credited to the source of its first pageview. Day totals live in
+  `aa_totals_daily`: never sum `visitors` across dimension rows. Summing daily visitors over days is correct (the
+  hash rotates daily).
+- **Pruning** cuts at whole days and never past the day of the last rollup pass (hits, events). Security rows
+  (`aa_signals`, `aa_actor_evidence`) use `retention.security_days`; `aa_beacons` keeps 2 days. Partitions are
+  dropped only where they exist; a batched DELETE by key always follows.
 - **Binary columns.** `binary(name, 8, true)` gives BINARY(8) on MySQL and BLOB on SQLite. IPs are
   `inet_pton()`-packed VARBINARY(16). Raw IPs appear only in `aa_signals`, and a test enforces this.
 - **Index names** are explicit (`{prefix}{table}_{suffix}`) and at most 48 characters without the prefix, enforced by

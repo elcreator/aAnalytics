@@ -27,7 +27,7 @@ function aanalyticsScheduled(Schedule $schedule): array
     ));
 }
 
-it('schedules aa:salt hourly exactly once, whenever the scheduler is resolved', function () {
+it('schedules aa:salt hourly and the rollup, partition and prune passes exactly once, whenever the scheduler is resolved', function () {
     $app = aanalyticsBoot(false);
     $app->singleton(Schedule::class, fn () => aanalyticsSchedule());
 
@@ -40,7 +40,7 @@ it('schedules aa:salt hourly exactly once, whenever the scheduler is resolved', 
     $schedule = $app->make(Schedule::class);
     $app->make(Schedule::class);
 
-    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME])
+    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME, 'aa:rollup', 'aa:partitions', 'aa:prune'])
         ->and($schedule->events()[0]->expression)->toBe(SaltCommand::CRON);
 });
 
@@ -54,7 +54,7 @@ it('schedules aa:salt when the scheduler was resolved before the provider booted
     $provider->boot();
     $app->make(Schedule::class);
 
-    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME]);
+    expect(aanalyticsScheduled($schedule))->toBe([SaltCommand::NAME, 'aa:rollup', 'aa:partitions', 'aa:prune']);
 });
 
 it('rotates the salt, deletes older ones and purges idle sessions', function () {
@@ -81,4 +81,15 @@ it('fails cleanly without the tables', function () {
     [$code, $output] = aanalyticsRunCommand('aa:salt');
 
     expect($code)->toBe(1)->and($output)->toContain('migrations');
+});
+
+it('registers the rollup and prune jobs in register(), before any boot', function () {
+    $app = aanalyticsBoot(false);
+    Elcreator\aAnalytics\Queue\Jobs::forget('rollup');
+    Elcreator\aAnalytics\Queue\Jobs::forget('prune');
+
+    (new aAnalyticsServiceProvider($app))->register();
+
+    expect(Elcreator\aAnalytics\Queue\Jobs::has('rollup'))->toBeTrue()
+        ->and(Elcreator\aAnalytics\Queue\Jobs::has('prune'))->toBeTrue();
 });

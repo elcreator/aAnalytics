@@ -94,6 +94,20 @@ The collector endpoint is registered outside the CMS session middleware and sets
 is written: the hits of a request are written in one batch after the response has been sent. Request bodies are never
 stored, and query strings are stored only after redaction.
 
+## Rollups and retention
+
+The scheduler runs these through the same `schedule:run` cron line:
+
+| Command | When | What |
+|---|---|---|
+| `aa:rollup` | every 5 minutes | Recomputes the daily rollups for the days that changed. Running it twice changes nothing. |
+| `aa:partitions` | daily, 03:15 | MySQL/MariaDB only: keeps daily partitions of the raw tables ready. Converts only empty tables; `--init` converts tables that already hold rows (this rewrites them). |
+| `aa:prune` | daily, 03:30 | Rolls up, then removes raw rows past `retention.raw_days` (default 60) and security rows past `retention.security_days` (default 14). Drops partitions where they exist, otherwise deletes in batches. Rollups are kept. |
+| `aa:erase --visitor=<id>` | by hand | Cookie mode only: deletes one visitor's raw rows and identity links, then recomputes the days they touched. |
+
+Reports over date ranges read the rollups, so they trail the raw data by at most one rollup pass. The live view reads
+the raw hits of the last 30 minutes.
+
 ## Development
 
 The tests borrow an Evolution core's autoloader, so the package has no vendor directory of its own:
