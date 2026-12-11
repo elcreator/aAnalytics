@@ -93,11 +93,14 @@ final class DashboardWidget
         return $html . '<p style="margin:.75rem 0 0"><a href="' . $e(Manager::moduleUrl()) . '" target="main">' . $e(Lang::get('widget_open')) . '</a></p></div>';
     }
 
-    /** The notify responder's line: blocked, challenged and suggested actors, when there are any. */
+    /**
+     * The notify responder's line: blocked, challenged and suggested actors, when there are any.
+     * Only for `aanalytics_security`: security data stays out of sight of plain viewers.
+     */
     public static function securityAlert(?\DateTimeInterface $now = null): string
     {
         try {
-            if (!Config::securityResponder('notify')) {
+            if (!evo()->hasPermission(Permissions::SECURITY) || !Config::securityResponder('notify')) {
                 return '';
             }
 

@@ -531,7 +531,7 @@ it('applies manual actions with a reason and writes them to the timeline', funct
 
 it('shows the Security tab, takes actions and exports CSV', function () {
     aanalyticsViews();
-    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_manage'];
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security', 'aanalytics_manage'];
     aaresScore('203.0.113.130', 70);
     $controller = new ManagerController();
 
@@ -566,7 +566,38 @@ it('shows the Security tab, takes actions and exports CSV', function () {
         ->and($controller->securityAction(aanalyticsManagerRequest('POST', '/security/action', ['_token' => 'tok-123']))->getStatusCode())->toBe(403);
 });
 
+it('keeps actors and their IPs from a role without the security permission', function () {
+    aanalyticsViews();
+    aaresScore('203.0.113.150', 70);
+    $controller = new ManagerController();
+    $page = static fn (array $query = []) => $controller->index(aanalyticsManagerRequest('GET', '/', $query))->getContent();
+
+    foreach ([['aanalytics'], ['aanalytics', 'aanalytics_manage']] as $permissions) {
+        AanalyticsTestCore::$permissions = $permissions;
+        $json = $controller->security(aanalyticsManagerRequest('GET', '/security.json'));
+
+        expect($json->getStatusCode())->toBe(403)
+            ->and($json->getContent())->not->toContain('203.0.113.150')
+            ->and($controller->securityExport(aanalyticsManagerRequest('GET', '/security.csv'))->getStatusCode())->toBe(403)
+            ->and($controller->export(aanalyticsManagerRequest('GET', '/export', ['report' => 'actors']))->getStatusCode())->toBe(403)
+            ->and($page())->not->toContain('tab=security')
+            ->and($page(['tab' => 'security', 'actor' => '203.0.113.150']))->not->toContain('203.0.113.150')->not->toContain('security.csv');
+    }
+
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security'];
+    expect($controller->security(aanalyticsManagerRequest('GET', '/security.json'))->getContent())->toContain('203.0.113.150')
+        ->and($page())->toContain('tab=security')
+        ->and($page(['tab' => 'security']))->toContain('203.0.113.150')->not->toContain('security.csv')
+        ->and($controller->securityExport(aanalyticsManagerRequest('GET', '/security.csv'))->getStatusCode())->toBe(403)
+        ->and($controller->export(aanalyticsManagerRequest('GET', '/export', ['report' => 'actors']))->getStatusCode())->toBe(403);
+
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security', 'aanalytics_manage'];
+    expect($controller->securityExport(aanalyticsManagerRequest('GET', '/security.csv'))->getContent())->toContain('203.0.113.150')
+        ->and($controller->export(aanalyticsManagerRequest('GET', '/export', ['report' => 'actors']))->getContent())->toContain('203.0.113.150');
+});
+
 it('alerts on the dashboard and builds the daily digest', function () {
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security'];
     aaresMode('suggest');
     aaresScore('203.0.113.140', 70);
     (new Responder())->manual('203.0.113.141', 'block', 'scanner');
@@ -577,6 +608,12 @@ it('alerts on the dashboard and builds the daily digest', function () {
         // No recipient: nothing is sent.
         ->and(Digest::send())->toBeFalse();
 
+    // A viewer without the security permission gets no security line, not even counts.
+    AanalyticsTestCore::$permissions = ['aanalytics'];
+    expect(DashboardWidget::securityAlert())->toBe('')
+        ->and(DashboardWidget::body())->not->toContain('aa-security-alert');
+
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security'];
     $this->app['config']->set(Config::KEY . '.security.responders.notify', false);
     expect(DashboardWidget::securityAlert())->toBe('');
 });

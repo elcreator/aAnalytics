@@ -6,7 +6,7 @@
     View data: $t (translator closure), $baseUrl, $csrfToken, $o (Overview::build(), null on the doctor tab or
     without tables), $c (content tab data, else null), $g (goals tab data, else null), $b (bots tab data, else null),
     $v (Reports\Vitals::build() on the vitals tab, else null), $vitalsChart (SVG markup), $s (Reports\Security::build() on the security tab, else null), $securityActions, $securityFilters, $goalTypes, $sites,
-    $presets, $canManage, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
+    $presets, $canManage, $canSecurity, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
 --}}
 @php
     $num = static fn ($value): string => number_format((float) $value, 0, '.', ' ');
@@ -107,7 +107,9 @@
             <a href="{{ $link(['tab' => 'goals']) }}" class="{{ $tab === 'goals' ? 'on' : '' }}">{{ $t('tab_goals') }}</a>
             <a href="{{ $link(['tab' => 'vitals']) }}" class="{{ $tab === 'vitals' ? 'on' : '' }}">{{ $t('tab_vitals') }}</a>
             <a href="{{ $link(['tab' => 'bots']) }}" class="{{ $tab === 'bots' ? 'on' : '' }}">{{ $t('tab_bots') }}</a>
-            <a href="{{ $link(['tab' => 'security']) }}" class="{{ $tab === 'security' ? 'on' : '' }}">{{ $t('tab_security') }}</a>
+            @if($canSecurity ?? false)
+                <a href="{{ $link(['tab' => 'security']) }}" class="{{ $tab === 'security' ? 'on' : '' }}">{{ $t('tab_security') }}</a>
+            @endif
             @if($canManage)
                 <a href="{{ $link(['tab' => 'doctor']) }}" class="{{ $tab === 'doctor' ? 'on' : '' }}">{{ $t('tab_doctor') }}</a>
             @endif
