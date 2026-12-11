@@ -35,6 +35,9 @@ final class Exporter
     /** Reports with raw IPs, for managers only (like the Security tab's CSV). */
     public const MANAGE_REPORTS = ['actors'];
 
+    /** Reports with raw IPs: they also need `aanalytics_security`. */
+    public const SECURITY_REPORTS = ['actors'];
+
     private const BINARY = ['visitor', 'session'];
 
     private const CHUNK = 1000;

@@ -32,8 +32,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * The manager module. One server-rendered page (works without evo-ui and without JavaScript);
  * state changes are plain POST forms with the CSRF token, answered by a 303 back to the page.
- * Reading (overview, content, goals, vitals, bots, security) needs `aanalytics`; annotations, goals, security actions,
- * the security export and the doctor need `aanalytics_manage`.
+ * Reading (overview, content, goals, vitals, bots) needs `aanalytics`; the security tab (actors, raw IPs, evidence)
+ * needs `aanalytics_security` too; annotations, goals, security actions and the doctor need `aanalytics_manage`,
+ * the actors exports both `aanalytics_security` and `aanalytics_manage`.
  *
  * Never `response()` or `view()`: the CMS helpers need a booted container.
  */
@@ -48,6 +49,7 @@ final class ManagerController
         }
 
         $manage = self::may(Permissions::MANAGE);
+        $security = self::may(Permissions::SECURITY);
         $wanted = self::text($request, 'tab');
         $tab = match (true) {
             $manage && $wanted === 'doctor' => 'doctor',
@@ -55,7 +57,7 @@ final class ManagerController
             $wanted === 'goals' => 'goals',
             $wanted === 'vitals' => 'vitals',
             $wanted === 'bots' => 'bots',
-            $wanted === 'security' => 'security',
+            $security && $wanted === 'security' => 'security',
             default => 'overview',
         };
         $overview = null;
@@ -63,7 +65,7 @@ final class ManagerController
         $goals = null;
         $bots = null;
         $vitals = null;
-        $security = null;
+        $securityData = null;
         $sites = [];
         $notice = self::notice($request);
 
@@ -77,7 +79,7 @@ final class ManagerController
                 $goals = $tab === 'goals' ? GoalReport::build($query, $period) : null;
                 $bots = $tab === 'bots' ? BotTraffic::build($query, $period, $request->getHost()) : null;
                 $vitals = $tab === 'vitals' ? self::vitalsData($request, $query, $period) : null;
-                $security = $tab === 'security' ? Security::build(self::text($request, 'filter'), self::text($request, 'actor')) : null;
+                $securityData = $tab === 'security' ? Security::build(self::text($request, 'filter'), self::text($request, 'actor')) : null;
             } catch (\Throwable) {
                 // Missing tables (migrations not run): the doctor says why; a viewer gets a short note.
                 $notice = ['kind' => 'error', 'text' => Lang::get('not_set_up')];
@@ -101,13 +103,14 @@ final class ManagerController
                 ['aa-views' => Lang::get('vitals_trend_legend', ['metric' => $vitals['metric']])],
                 Lang::get('vitals_trend'),
             ),
-            's' => $security,
+            's' => $securityData,
             'securityActions' => Responder::ACTIONS,
             'securityFilters' => Security::FILTERS,
             'goalTypes' => Goals::TYPES,
             'sites' => $sites,
             'presets' => array_keys(Period::PRESETS),
             'canManage' => $manage,
+            'canSecurity' => $security,
             'tab' => $tab,
             'checks' => $tab === 'doctor' ? Doctor::run($request, false) : null,
             'notice' => $notice,
@@ -207,17 +210,17 @@ final class ManagerController
     /** The Security tab as JSON: mode, counts, feed, actors (`filter`), one actor's timeline (`actor`). */
     public function security(Request $request): JsonResponse
     {
-        if (!self::may(Permissions::VIEW)) {
+        if (!self::may(Permissions::VIEW) || !self::may(Permissions::SECURITY)) {
             return self::fail('forbidden', 403);
         }
 
         return new JsonResponse(['ok' => true] + Security::build(self::text($request, 'filter'), self::text($request, 'actor')));
     }
 
-    /** The actors as CSV; raw IPs, so managers only. */
+    /** The actors as CSV; raw IPs, so managers who may see security data only. */
     public function securityExport(Request $request): BaseResponse
     {
-        if (!self::may(Permissions::MANAGE)) {
+        if (!self::may(Permissions::MANAGE) || !self::may(Permissions::SECURITY)) {
             return self::fail('forbidden', 403);
         }
 
@@ -231,7 +234,8 @@ final class ManagerController
     /**
      * CSV or JSONL (`format`) of one report (`report`, see Exporter::REPORTS) over the period, or
      * of the raw rows (`raw` = hits | events | vitals) of the period's days, streamed. Reports
-     * need `aanalytics`; raw rows and the actors (raw IPs) need `aanalytics_manage`.
+     * need `aanalytics`; raw rows and the actors need `aanalytics_manage`, the actors (raw IPs)
+     * `aanalytics_security` too.
      */
     public function export(Request $request): BaseResponse
     {
@@ -251,6 +255,10 @@ final class ManagerController
         }
 
         if (($raw !== null || in_array($report, Exporter::MANAGE_REPORTS, true)) && !self::may(Permissions::MANAGE)) {
+            return self::fail('forbidden', 403);
+        }
+
+        if (in_array($report, Exporter::SECURITY_REPORTS, true) && !self::may(Permissions::SECURITY)) {
             return self::fail('forbidden', 403);
         }
 
