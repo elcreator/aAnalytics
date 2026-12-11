@@ -53,10 +53,19 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | `retention.raw_days` | `60` | days raw hits, events and vitals are kept (rollups are kept indefinitely) |
 | `retention.security_days` | `14` | days security signals, which hold raw IPs, are kept |
 | `privacy.dnt`, `privacy.gpc` | `aggregate` | `aggregate` counts without a visitor hash, `drop` does not count, `ignore` treats the request like any other |
-| `privacy.redact` | `token`, `key`, `password`, … | query parameters whose values are replaced before a query string is stored |
+| `privacy.redact` | `token`, `key`, `password`, … | query parameters whose values are replaced before a query string is stored; matched by whole word, so `access_token` and `apiKey` are covered and `postcode` is not |
 | `privacy.cookies` | `false` | opt-in cookie mode with identity stitching |
+| `ip.cloudflare` | `true` | without aCloudflare, believe `CF-Connecting-IP` when the connection comes from a Cloudflare edge (bundled ranges) |
+| `ip.trusted_proxies` | `[]` | IPs or CIDRs of your own reverse proxies whose `X-Forwarded-For` is believed |
 | `security.mode` | `observe` | `observe`, `suggest` or `respond` |
 | `queue.driver` | `auto` | `auto` (sTask when installed, else the CMS task queue), `system` or `stask` |
+
+## Privacy
+
+Visitors are counted with a hash of the daily salt, the site key, the IP and the user agent, truncated to 64 bits. The
+salt is random, and `aa:salt` deletes it the next day, so a hash cannot be turned back into an IP or linked to the same
+visitor on another day. The CMS scheduler runs `aa:salt` every hour; it only acts when the day has changed. The site's
+`schedule:run` cron line must be active. A session ends after 30 minutes of inactivity, and at midnight.
 
 ## Development
 

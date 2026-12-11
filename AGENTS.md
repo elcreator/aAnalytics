@@ -18,10 +18,13 @@ config/aAnalytics.php        merged under cms.settings.aAnalytics (Support\Confi
 database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 state (actors, evidence, annotations,
                              salts, sessions_live, identities, rollup_state), 000003 aa_*_daily rollups, 000004 permissions
 lang/en/global.php           the only locale; edited by hand
+resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job`. boot(): migrations, lang, module
+src/Console/                 SaltCommand (aa:salt), Schedules (afterResolving(Schedule) + description guard)
 src/Http/routes.php          manager module routes (placeholder until the manager module card)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
-src/Support/                 Config, Lang, Permissions
+src/Support/                 Config, Lang, Permissions; privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
+                             (+ SessionStore, DbSessionStore), Privacy (DNT/GPC), Redactor
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
 
@@ -53,8 +56,22 @@ Planned directories (`Collect`, `Classify`, `Rollup`, `Security`, `Goals`, `Inte
   `__()` in a worker or a test.
 - **Backslashes.** Never write `Elcreator\aAnalytics` through a double-quoted shell or Python string, because `\a`
   becomes BEL. Use the editor tools. `PackageTest` scans for control characters.
+- **Client IP** is `Support\Ip::client()`. With `acloudflare.edge` bound it is `request()->ip()`; otherwise the
+  socket peer, then `CF-Connecting-IP` only from a peer in the bundled Cloudflare ranges, then `X-Forwarded-For`
+  walked from the right only while the hop is in `ip.trusted_proxies`. Never core `ClientIp::fromServer()`.
+  Subnets are CIDR strings (`/24`, `/64`), matching `aa_actors.key`.
+- **Visitor hash** = first 8 bytes of `sha256(salt ‖ len+site_key ‖ len+packed ip ‖ ua)`. The salt is 32 random bytes
+  per day in `aa_salts`, the day being the PHP default timezone (rollups must use the same day). `Salt::current()`
+  creates today's salt on first use; `aa:salt` (hourly, idempotent) creates it and deletes every older one. Never
+  fall back to an older salt.
+- **Sessions**: 30 minutes of inactivity per visitor hash; no visitor hash (DNT/GPC aggregate) means no session.
+  The store is `aanalytics.sessions` when bound to a `SessionStore`, else `aa_sessions_live`. Call it only from the
+  deferred write phase. `aa:salt` also purges idle rows.
+- **Privacy outcome** (`Privacy::decide`): `full`, `aggregate` (no hash, no session) or `drop`; with DNT and GPC
+  together the stricter wins. Client-side flags from the beacon count like headers.
 - **Never log secrets.** Login hooks carry plaintext passwords, so their payloads are never stored. Query strings
-  pass the redaction list (`Config::redactList()`), and request bodies are never stored.
+  pass `Support\Redactor` (names matched by whole word: `access_token` yes, `postcode` no), and request bodies are
+  never stored.
 - **Soft integrations only**: string class names, `class_exists`, `Schema::hasTable` and `app()->bound()` inside
   try/catch. No sibling package goes in `require`.
 

@@ -73,6 +73,42 @@ function aanalyticsMigrate(string $direction = 'up'): void
     }
 }
 
+/**
+ * Run one of the package's console commands against the current test container.
+ *
+ * @param array<string, mixed> $arguments
+ * @return array{int, string} exit code and output
+ */
+function aanalyticsRunCommand(string $name, array $arguments = []): array
+{
+    $classes = ['aa:salt' => Elcreator\aAnalytics\Console\SaltCommand::class];
+    $command = new $classes[$name]();
+    $command->setLaravel(Illuminate\Container\Container::getInstance());
+
+    $output = new Symfony\Component\Console\Output\BufferedOutput();
+    $code = $command->run(new Symfony\Component\Console\Input\ArrayInput($arguments), $output);
+
+    return [$code, $output->fetch()];
+}
+
+/** A Schedule that needs no cache store: the mutexes are inert fakes. */
+function aanalyticsSchedule(): Illuminate\Console\Scheduling\Schedule
+{
+    $container = Illuminate\Container\Container::getInstance();
+
+    $container->instance(Illuminate\Console\Scheduling\EventMutex::class, new class implements Illuminate\Console\Scheduling\EventMutex {
+        public function create($event) { return true; }
+        public function exists($event) { return false; }
+        public function forget($event) {}
+    });
+    $container->instance(Illuminate\Console\Scheduling\SchedulingMutex::class, new class implements Illuminate\Console\Scheduling\SchedulingMutex {
+        public function create($event, DateTimeInterface $time) { return true; }
+        public function exists($event, DateTimeInterface $time) { return false; }
+    });
+
+    return new Illuminate\Console\Scheduling\Schedule('UTC');
+}
+
 /** The subset of the core's ACL tables the permissions migration writes to. */
 function aanalyticsCreateAclTables(): void
 {

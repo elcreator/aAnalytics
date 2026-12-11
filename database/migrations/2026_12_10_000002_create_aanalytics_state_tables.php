@@ -79,6 +79,8 @@ return new class extends Migration {
             $table->unsignedInteger('engaged_ms')->default(0);
 
             $table->primary(['site_key', 'session'], "{$p}_pk");
+            // Support\DbSessionStore finds a visitor's open session by this.
+            $table->index(['site_key', 'visitor', 'last_seen'], "{$p}_visitor");
             $table->index(['last_seen'], "{$p}_last_seen");
         });
 

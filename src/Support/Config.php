@@ -66,6 +66,27 @@ final class Config
         return array_values(array_unique(array_filter($names, static fn (string $name) => $name !== '')));
     }
 
+    public static function trustCloudflareRanges(): bool
+    {
+        return (bool) static::get('ip.cloudflare', true);
+    }
+
+    /** @return list<string> proxy IPs or CIDRs; anything that is neither is dropped */
+    public static function trustedProxies(): array
+    {
+        $valid = [];
+
+        foreach ((array) static::get('ip.trusted_proxies', []) as $entry) {
+            $entry = trim((string) $entry);
+
+            if ($entry !== '' && Ip::isValidRange($entry)) {
+                $valid[] = $entry;
+            }
+        }
+
+        return array_values(array_unique($valid));
+    }
+
     public static function cookiesEnabled(): bool
     {
         return (bool) static::get('privacy.cookies', false);
