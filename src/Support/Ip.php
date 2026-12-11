@@ -137,6 +137,29 @@ final class Ip
         return strlen($packed) === strlen($parsed[0]) && self::mask($packed, $parsed[1]) === $parsed[0];
     }
 
+    /**
+     * The `aa_actors` key of an IP (hex of the packed, normalised address, kind `ip`) or of a
+     * CIDR range (`network/prefix`, kind `subnet`; a full-length prefix is the IP itself).
+     *
+     * @return array{key: string, kind: string}|null
+     */
+    public static function actorKey(string $ipOrRange): ?array
+    {
+        $parsed = self::parseRange($ipOrRange);
+
+        if ($parsed === null) {
+            return null;
+        }
+
+        [$network, $prefix] = $parsed;
+
+        if ($prefix === strlen($network) * 8) {
+            return ['key' => bin2hex($network), 'kind' => 'ip'];
+        }
+
+        return ['key' => inet_ntop($network) . '/' . $prefix, 'kind' => 'subnet'];
+    }
+
     public static function isValidRange(string $range): bool
     {
         return self::parseRange($range) !== null;

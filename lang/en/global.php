@@ -146,4 +146,10 @@ return [
     'erase_cookieless' => 'Cookie mode is off: visitor hashes rotate daily and cannot be traced back to a person, so there is nothing to erase.',
     'erase_invalid' => 'Give the visitor id as 16 hexadecimal characters: --visitor=0123456789abcdef',
     'erase_done' => 'Erased :hits hit(s), :events event(s), :sessions session(s), :identities identity link(s); :days rollup day(s) recomputed.',
+
+    'report_done' => 'Daily reports for :day dispatched for :sites site(s).',
+    'report_skipped' => 'Daily reports for :day were already dispatched (use --force to send again), or no event dispatcher is available.',
+    'report_invalid_day' => 'Give the day as Y-m-d: --day=2026-12-01',
+    'annotation_purged_all' => 'Cloudflare: whole cache purged. :reason',
+    'annotation_purged_urls' => 'Cloudflare: :count URL(s) purged. :reason',
 ];

@@ -53,7 +53,7 @@ final class DbWriter implements Writer
 
                 $row = $record->row;
 
-                if ($record->table() !== 'aa_vitals') {
+                if ($record->hasVisitorColumns()) {
                     $row['visitor'] = $record->visitor;
                     $row['session'] = $record->visitor !== null ? ($sessions[$record->siteKey . "\0" . $record->visitor] ?? null) : null;
                 }

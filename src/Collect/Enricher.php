@@ -2,6 +2,7 @@
 
 namespace Elcreator\aAnalytics\Collect;
 
+use Elcreator\aAnalytics\Contract\Edge;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Ip;
 use Elcreator\aAnalytics\Support\Redactor;
@@ -52,21 +53,15 @@ final class Enricher
     }
 
     /**
-     * Country from aCloudflare's `visitorCountry()`, else `CF-IPCountry` when the peer is a
+     * Country from aCloudflare's `visitorCountry()` (contract version 1+), else `CF-IPCountry` when the peer is a
      * Cloudflare edge, else a local GeoIP database when one is configured. Empty when unknown.
      */
     public static function country(Request $request, ?string $ip): string
     {
-        try {
-            if (Ip::edgeNormalised()) {
-                $edge = app(Ip::EDGE_BINDING);
+        $edgeCountry = Edge::call('visitorCountry');
 
-                if (is_object($edge) && method_exists($edge, 'visitorCountry')) {
-                    return self::iso((string) $edge->visitorCountry());
-                }
-            }
-        } catch (\Throwable) {
-            // A broken edge contract means no country from it.
+        if (is_string($edgeCountry) && $edgeCountry !== '') {
+            return self::iso($edgeCountry);
         }
 
         $header = $request->headers->get('CF-IPCountry');

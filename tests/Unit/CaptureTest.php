@@ -367,6 +367,11 @@ it('never samples 404s away, and samples document hits', function () {
 
 it('keeps server hits for security only when aCloudflare reports an edge-cached site', function () {
     $this->app->instance('acloudflare.edge', new class {
+        public function contractVersion(): int
+        {
+            return 1;
+        }
+
         public function htmlEdgeCached(): bool
         {
             return true;
@@ -387,6 +392,11 @@ it('keeps server hits for security only when aCloudflare reports an edge-cached 
 
 it('counts server hits normally when the edge does not cache HTML', function () {
     $this->app->instance('acloudflare.edge', new class {
+        public function contractVersion(): int
+        {
+            return 1;
+        }
+
         public function htmlEdgeCached(): bool
         {
             return false;
