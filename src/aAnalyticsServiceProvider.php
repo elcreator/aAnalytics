@@ -5,6 +5,7 @@ namespace Elcreator\aAnalytics;
 use Elcreator\aAnalytics\Capture\Beacon;
 use Elcreator\aAnalytics\Capture\LatteExtension;
 use Elcreator\aAnalytics\Capture\Listeners;
+use Elcreator\aAnalytics\Console\DoctorCommand;
 use Elcreator\aAnalytics\Console\EraseCommand;
 use Elcreator\aAnalytics\Console\PartitionsCommand;
 use Elcreator\aAnalytics\Console\PruneCommand;
@@ -12,6 +13,7 @@ use Elcreator\aAnalytics\Console\RollupCommand;
 use Elcreator\aAnalytics\Console\SaltCommand;
 use Elcreator\aAnalytics\Console\Schedules;
 use Elcreator\aAnalytics\Http\CollectController;
+use Elcreator\aAnalytics\Http\DashboardWidget;
 use Elcreator\aAnalytics\Http\ScriptController;
 use Elcreator\aAnalytics\Queue\Jobs;
 use Elcreator\aAnalytics\Queue\STaskQueue;
@@ -51,6 +53,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(dirname(__DIR__) . '/database/migrations');
         $this->loadTranslationsFrom(dirname(__DIR__) . '/lang', self::NAME);
+        $this->loadViewsFrom(dirname(__DIR__) . '/views', self::NAME);
 
         if (!Config::isEnabled()) {
             return;
@@ -63,6 +66,8 @@ class aAnalyticsServiceProvider extends ServiceProvider
         $this->registerConsole();
 
         $this->registerManagerModule();
+
+        $this->registerDashboardWidget();
 
         $this->registerCollector();
 
@@ -105,7 +110,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);
@@ -122,6 +127,18 @@ class aAnalyticsServiceProvider extends ServiceProvider
         }
 
         $this->app->registerRoutingModule(self::NAME, __DIR__ . '/Http/routes.php', self::MODULE_ICON);
+    }
+
+    /** The manager home widget: manager requests only, never the front end or a console. */
+    protected function registerDashboardWidget(): void
+    {
+        $console = method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole();
+
+        if ($console || !$this->inBackend() || !$this->app->bound('events')) {
+            return;
+        }
+
+        $this->app['events']->listen('evolution.OnManagerWelcomeHome', [DashboardWidget::class, 'handle']);
     }
 
     /**

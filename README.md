@@ -3,8 +3,8 @@
 Self-hosted, first-party analytics for **Evolution CMS 3.5+** that stays in the site's own database, plus an
 application-level layer that uses the same data to recognise bots and attacks.
 
-> **Status: early scaffold.** The package installs, creates its tables and registers its permissions. Collection,
-> reports and the security layer are not there yet.
+> **Status: early.** Collection, rollups, the manager overview and the doctor work. Goals, Web Vitals and the security
+> layer are not there yet.
 
 ## Goals
 
@@ -107,6 +107,21 @@ The scheduler runs these through the same `schedule:run` cron line:
 
 Reports over date ranges read the rollups, so they trail the raw data by at most one rollup pass. The live view reads
 the raw hits of the last 30 minutes.
+
+## In the manager
+
+**Modules → Analytics** (permission `aanalytics`) shows visitors, pageviews, sessions, average engaged time and bounce
+rate for a period (today, 7, 30 or 90 days, or any range up to a year) compared with the period before, a daily chart,
+top pages, sources, devices, browsers and countries, and the last 30 minutes. Annotations ("newsletter sent") mark days
+on the chart; adding and deleting them needs `aanalytics_manage`. The page is plain HTML and needs no JavaScript; on a
+manager with evo-ui it uses evo-ui's theme. The manager home gets an Analytics widget with today's numbers.
+
+The **Doctor** tab (`aanalytics_manage`), and `php artisan aa:doctor` in a shell, check the installation: tables and
+partitions, the CMS scheduler heartbeat, the last rollup pass, today's salt, the queue, whether the collector and the
+script answer without a cookie and uncached (it asks the site over HTTP; `--no-http` skips that), whether your own
+request is seen with its real IP rather than a Cloudflare or proxy address (page only), `EVO_SITE_URL` in the CLI, and
+whether the core's `track_visitors` or `OnLogPageHit` plugins are still on (aAnalytics uses neither). `aa:doctor` exits
+with 1 when a check fails.
 
 ## Development
 

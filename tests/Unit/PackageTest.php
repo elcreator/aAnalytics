@@ -12,7 +12,7 @@ function aanalyticsShippedFiles(): array
 {
     $files = [];
 
-    foreach (['src', 'config', 'lang', 'database', 'tests'] as $dir) {
+    foreach (['src', 'config', 'lang', 'database', 'views', 'tests'] as $dir) {
         $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(aanalyticsPath($dir), FilesystemIterator::SKIP_DOTS));
 
         foreach ($items as $item) {
@@ -85,11 +85,41 @@ it('has an English message for every key the code uses', function () {
         if (!str_contains(str_replace('\\', '/', $file), '/tests/') && str_ends_with($file, '.php')) {
             $source = (string) file_get_contents($file);
             preg_match_all('/aAnalytics::global\.([a-z0-9_]+)/', $source, $full);
-            preg_match_all('/Lang::get\(\'([a-z0-9_]+)\'/', $source, $short);
-            $used = array_merge($used, $full[1], $short[1]);
+            preg_match_all('/Lang::get\(\'([a-z0-9_]+)\'\s*[,)]/', $source, $short);
+            preg_match_all('/\$t\(\'([a-z0-9_]+)\'\s*[,)]/', $source, $view);
+            $used = array_merge($used, $full[1], $short[1], $view[1]);
         }
     }
 
     expect($used)->not->toBeEmpty()
         ->and(array_values(array_diff(array_unique($used), array_keys($messages))))->toBe([]);
+});
+
+it('has an English message for every dynamically built key', function () {
+    $messages = require aanalyticsPath('lang/en/global.php');
+    $keys = [];
+
+    foreach (array_keys(Elcreator\aAnalytics\Reports\Period::PRESETS) as $preset) {
+        $keys[] = 'period_' . $preset;
+    }
+
+    foreach (['ok', 'info', 'warn', 'fail'] as $status) {
+        $keys[] = 'status_' . $status;
+    }
+
+    aanalyticsBoot();
+
+    foreach (Elcreator\aAnalytics\Doctor\Doctor::run(null, true, false) as $check) {
+        $keys[] = 'check_' . $check['id'];
+    }
+
+    foreach (['device', 'browser', 'country'] as $column) {
+        $keys[] = 'col_' . $column;
+    }
+
+    foreach (['forbidden', 'csrf'] as $error) {
+        $keys[] = 'error_' . $error;
+    }
+
+    expect(array_values(array_diff($keys, array_keys($messages))))->toBe([]);
 });

@@ -144,10 +144,12 @@ final class Ip
 
     public static function isCloudflare(string $ip): bool
     {
-        if (!Config::trustCloudflareRanges()) {
-            return false;
-        }
+        return Config::trustCloudflareRanges() && self::inCloudflareRanges($ip);
+    }
 
+    /** Membership in the bundled ranges whatever `ip.cloudflare` says (the doctor needs that). */
+    public static function inCloudflareRanges(string $ip): bool
+    {
         $ip = self::normalise($ip);
 
         if ($ip === null) {

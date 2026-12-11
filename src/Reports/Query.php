@@ -57,10 +57,26 @@ final class Query
         return $this->top('pages', $from, $to, ['views', 'visitors', 'entries', 'bounces', 'engaged_ms'], $limit);
     }
 
-    /** @return list<array<string, int|string>> channel, referrer host and UTM tags with views, visitors, sessions */
-    public function sources(string $from, string $to, int $limit = 20): array
+    /**
+     * @param list<string> $by any of channel, ref_host, utm_source, utm_medium, utm_campaign (all by default)
+     * @return list<array<string, int|string>> the chosen dimensions with views, visitors, sessions
+     */
+    public function sources(string $from, string $to, int $limit = 20, array $by = []): array
     {
-        return $this->top('sources', $from, $to, ['views', 'visitors', 'sessions'], $limit);
+        return $this->top('sources', $from, $to, ['views', 'visitors', 'sessions'], $limit, $by);
+    }
+
+    /** @return list<string> the current site key first, then every other key that has rollups */
+    public static function sites(): array
+    {
+        $keys = DB::table(Day::table('totals'))->distinct()->orderBy('site_key')->pluck('site_key')->map(static fn ($key) => (string) $key)->all();
+
+        return array_values(array_unique(array_merge([SiteKey::current()], $keys)));
+    }
+
+    public function siteKey(): string
+    {
+        return $this->siteKey;
     }
 
     /**

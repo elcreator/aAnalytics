@@ -1,0 +1,236 @@
+<?php
+
+use Carbon\Carbon;
+use Elcreator\aAnalytics\Doctor\Doctor;
+use Elcreator\aAnalytics\Doctor\Probe;
+use Elcreator\aAnalytics\Http\CollectController;
+use Elcreator\aAnalytics\Support\Salt;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Request as PsrRequest;
+use GuzzleHttp\Psr7\Response as PsrResponse;
+use Illuminate\Database\Capsule\Manager as Capsule;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
+
+beforeEach(function () {
+    $this->app = aanalyticsBoot();
+    Carbon::setTestNow(Carbon::parse('2026-12-10 12:00:00'));
+    Salt::forget();
+    AanalyticsTestCore::$config = ['site_url' => 'https://example.test/'];
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
+    Probe::$client = null;
+});
+
+/** @return array<string, array{id: string, status: string, message: string}> */
+function aanalyticsDoctor(?Request $request = null, bool $cli = false, bool $probe = false): array
+{
+    $out = [];
+
+    foreach (Doctor::run($request, $cli, $probe) as $check) {
+        $out[$check['id']] = $check;
+    }
+
+    return $out;
+}
+
+/** Answers the collector probe first, then the script probe; records what was sent. */
+function aanalyticsProbeAnswers(array $responses, array &$history = []): void
+{
+    $stack = HandlerStack::create(new MockHandler($responses));
+    $stack->push(Middleware::history($history));
+    $client = new Client(['handler' => $stack]);
+    Probe::$client = static fn () => $client;
+}
+
+function aanalyticsSchedulerHeartbeat(?string $at): void
+{
+    Capsule::schema()->create('system_scheduler_health', function (Blueprint $table) {
+        $table->unsignedTinyInteger('id')->primary();
+        $table->dateTime('last_heartbeat_at')->nullable();
+        $table->dateTime('updated_at')->nullable();
+    });
+    Capsule::table('system_scheduler_health')->insert(['id' => 1, 'last_heartbeat_at' => $at]);
+}
+
+it('finds every table, and names the missing ones', function () {
+    expect(aanalyticsDoctor()['tables']['status'])->toBe('ok');
+
+    Capsule::schema()->drop('aa_beacons');
+
+    expect(aanalyticsDoctor()['tables'])->status->toBe('fail')->message->toContain('aa_beacons');
+});
+
+it('reports partitions as unsupported on SQLite', function () {
+    expect(aanalyticsDoctor()['partitions']['status'])->toBe('info');
+});
+
+it('checks today\'s salt without creating it', function () {
+    expect(aanalyticsDoctor()['salt']['status'])->toBe('fail')
+        ->and(Capsule::table('aa_salts')->count())->toBe(0);
+
+    Salt::rotate();
+
+    expect(aanalyticsDoctor()['salt']['status'])->toBe('ok');
+});
+
+it('reads the core scheduler heartbeat', function (?string $at, string $status) {
+    aanalyticsSchedulerHeartbeat($at);
+
+    expect(aanalyticsDoctor()['scheduler']['status'])->toBe($status);
+})->with([
+    'fresh' => ['2026-12-10 11:59:30', 'ok'],
+    'late' => ['2026-12-10 11:57:30', 'warn'],
+    'stopped' => ['2026-12-10 10:00:00', 'fail'],
+    'never' => [null, 'fail'],
+]);
+
+it('warns when the scheduler health table is missing', function () {
+    expect(aanalyticsDoctor()['scheduler']['status'])->toBe('warn');
+});
+
+it('reports the age of the last rollup pass', function () {
+    expect(aanalyticsDoctor()['rollup']['status'])->toBe('warn');
+
+    Capsule::table('aa_rollup_state')->insert(['name' => 'hits', 'last_id' => 1, 'last_ts' => '2026-12-10 11:55:00']);
+    expect(aanalyticsDoctor()['rollup']['status'])->toBe('ok');
+
+    Capsule::table('aa_rollup_state')->where('name', 'hits')->update(['last_ts' => '2026-12-10 09:00:00']);
+    expect(aanalyticsDoctor()['rollup']['status'])->toBe('warn');
+});
+
+it('counts an idle rollup pass on an empty site as fresh', function () {
+    aanalyticsRunCommand('aa:rollup');
+
+    expect(aanalyticsDoctor()['rollup']['status'])->toBe('ok');
+});
+
+it('fails the queue when the CMS task queue is missing', function () {
+    expect(aanalyticsDoctor()['queue']['status'])->toBe('fail');
+
+    aanalyticsCreateSystemTasksTable();
+
+    expect(aanalyticsDoctor()['queue']['status'])->toBeIn(['ok', 'warn']);
+});
+
+it('judges the client IP of the manager\'s own request', function (array $server, string $status) {
+    $request = Request::create('https://example.test/manager/', 'GET', [], [], [], $server);
+
+    expect(aanalyticsDoctor($request)['client_ip']['status'])->toBe($status);
+})->with([
+    'public' => [['REMOTE_ADDR' => '203.0.113.9'], 'ok'],
+    'cloudflare peer without CF-Connecting-IP' => [['REMOTE_ADDR' => '173.245.48.1'], 'fail'],
+    'cloudflare peer with CF-Connecting-IP' => [['REMOTE_ADDR' => '173.245.48.1', 'HTTP_CF_CONNECTING_IP' => '203.0.113.9'], 'ok'],
+    'private, direct' => [['REMOTE_ADDR' => '192.168.1.10'], 'info'],
+    'private behind an untrusted proxy' => [['REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'], 'warn'],
+]);
+
+it('fails the client IP check when a Cloudflare address is taken for the client, trusted or not', function () {
+    $this->app['config']->set('cms.settings.aAnalytics.ip.cloudflare', false);
+    $request = Request::create('https://example.test/manager/', 'GET', [], [], [], ['REMOTE_ADDR' => '173.245.48.1', 'HTTP_CF_CONNECTING_IP' => '203.0.113.9']);
+
+    expect(aanalyticsDoctor($request)['client_ip']['status'])->toBe('fail');
+
+    $this->app['config']->set('cms.settings.aAnalytics.ip.cloudflare', true);
+    $this->app['config']->set('cms.settings.aAnalytics.ip.trusted_proxies', ['10.0.0.0/8']);
+    $proxied = Request::create('https://example.test/manager/', 'GET', [], [], [], ['REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '173.245.48.1']);
+
+    expect(aanalyticsDoctor($proxied)['client_ip']['status'])->toBe('fail');
+});
+
+it('leaves the client IP to the page and the CLI site URL to the shell', function () {
+    expect(aanalyticsDoctor(null, true)['client_ip']['status'])->toBe('info')
+        ->and(aanalyticsDoctor(Request::create('/'))['site_url']['status'])->toBe('info')
+        ->and(Doctor::cliSiteUrl(null)[0])->toBe('fail')
+        ->and(Doctor::cliSiteUrl('http://localhost/')[0])->toBe('warn')
+        ->and(Doctor::cliSiteUrl('https://example.test/')[0])->toBe('ok');
+});
+
+it('reports the core visitor log and OnLogPageHit plugins, which it never uses', function () {
+    expect(aanalyticsDoctor()['track_visitors']['status'])->toBe('ok');
+
+    AanalyticsTestCore::$config['track_visitors'] = '1';
+    $schema = Capsule::schema();
+    $schema->create('system_eventnames', fn (Blueprint $t) => [$t->increments('id'), $t->string('name')]);
+    $schema->create('site_plugins', fn (Blueprint $t) => [$t->increments('id'), $t->string('name'), $t->integer('disabled')->default(0)]);
+    $schema->create('site_plugin_events', fn (Blueprint $t) => [$t->integer('pluginid'), $t->integer('evtid')]);
+    Capsule::table('system_eventnames')->insert(['id' => 5, 'name' => 'OnLogPageHit']);
+    Capsule::table('site_plugins')->insert([['id' => 1, 'name' => 'OldCounter', 'disabled' => 0], ['id' => 2, 'name' => 'Off', 'disabled' => 1]]);
+    Capsule::table('site_plugin_events')->insert([['pluginid' => 1, 'evtid' => 5], ['pluginid' => 2, 'evtid' => 5]]);
+
+    expect(aanalyticsDoctor()['track_visitors'])->status->toBe('info')
+        ->message->toContain('OldCounter')->not->toContain('Off,');
+});
+
+it('probes the collector with an invalid body and the site\'s own origin', function () {
+    $history = [];
+    aanalyticsProbeAnswers([
+        new PsrResponse(400, ['Cache-Control' => 'no-store']),
+        new PsrResponse(200, ['Content-Type' => 'application/javascript; charset=utf-8']),
+    ], $history);
+
+    $checks = aanalyticsDoctor(null, false, true);
+    /** @var PsrRequest $sent */
+    $sent = $history[0]['request'];
+
+    expect($checks['collector']['status'])->toBe('ok')
+        ->and($checks['script']['status'])->toBe('ok')
+        ->and($sent->getMethod())->toBe('POST')
+        ->and((string) $sent->getUri())->toBe('https://example.test/_e')
+        ->and($sent->getHeaderLine('Origin'))->toBe('https://example.test')
+        ->and((string) $history[1]['request']->getUri())->toBe('https://example.test/assets/e.js')
+        ->and($history[0]['options']['allow_redirects'])->toBeFalse();
+});
+
+it('fails the collector when it sets a cookie, is cached or never reached', function (PsrResponse $answer, string $status) {
+    aanalyticsProbeAnswers([$answer, new PsrResponse(404)]);
+
+    $checks = aanalyticsDoctor(null, false, true);
+
+    expect($checks['collector']['status'])->toBe($status)
+        ->and($checks['script']['status'])->toBe('fail');
+})->with([
+    'cookie' => [new PsrResponse(400, ['Cache-Control' => 'no-store', 'Set-Cookie' => 'evo=1']), 'fail'],
+    'edge hit' => [new PsrResponse(400, ['Cache-Control' => 'no-store', 'CF-Cache-Status' => 'HIT']), 'fail'],
+    'no no-store' => [new PsrResponse(204, ['Cache-Control' => 'public, max-age=60']), 'fail'],
+    'not routed' => [new PsrResponse(404, ['Cache-Control' => 'no-store']), 'fail'],
+    'origin refused' => [new PsrResponse(403, ['Cache-Control' => 'no-store']), 'warn'],
+]);
+
+it('warns when the site cannot be reached or its URL is unknown', function () {
+    aanalyticsProbeAnswers([
+        new ConnectException('refused', new PsrRequest('POST', 'https://example.test/_e')),
+        new ConnectException('refused', new PsrRequest('GET', 'https://example.test/assets/e.js')),
+    ]);
+
+    expect(aanalyticsDoctor(null, false, true)['collector']['status'])->toBe('warn');
+
+    AanalyticsTestCore::$config = [];
+
+    expect(aanalyticsDoctor(null, false, true)['script']['status'])->toBe('warn');
+});
+
+it('makes the collector answer the probe body with 400 and no cookie', function () {
+    $request = Request::create('https://example.test/_e', 'POST', [], [], [], ['HTTP_ORIGIN' => 'https://example.test', 'REMOTE_ADDR' => '203.0.113.9'], 'doctor');
+
+    $response = (new CollectController())->handle($request);
+
+    expect($response->getStatusCode())->toBe(400)
+        ->and($response->headers->get('Cache-Control'))->toContain('no-store')
+        ->and($response->headers->getCookies())->toBe([]);
+});
+
+it('fails aa:doctor only on a failed check', function () {
+    [$code, $output] = aanalyticsRunCommand('aa:doctor', ['--no-http' => true]);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain('[FAIL] salt')
+        ->and($output)->toContain('collector')
+        ->and(Doctor::worst([['status' => 'ok'], ['status' => 'warn'], ['status' => 'info']]))->toBe('warn');
+});

@@ -108,6 +108,7 @@ function aanalyticsRunCommand(string $name, array $arguments = []): array
         'aa:prune' => Elcreator\aAnalytics\Console\PruneCommand::class,
         'aa:partitions' => Elcreator\aAnalytics\Console\PartitionsCommand::class,
         'aa:erase' => Elcreator\aAnalytics\Console\EraseCommand::class,
+        'aa:doctor' => Elcreator\aAnalytics\Console\DoctorCommand::class,
     ];
     $command = new $classes[$name]();
     $command->setLaravel(Illuminate\Container\Container::getInstance());
@@ -193,4 +194,43 @@ function aanalyticsCreateSystemTasksTable(): void
         $table->dateTime('created_at')->nullable();
         $table->dateTime('updated_at')->nullable();
     });
+}
+
+/**
+ * A real Blade view factory on the current container with the package's `aAnalytics::` views,
+ * compiled into a temporary directory. No `evo::` namespace: evo-ui is absent, as on 3.5.
+ */
+function aanalyticsViews(): Illuminate\View\Factory
+{
+    $container = Illuminate\Container\Container::getInstance();
+    $files = new Illuminate\Filesystem\Filesystem();
+    $cache = sys_get_temp_dir() . '/aanalytics-views-' . getmypid();
+    $files->ensureDirectoryExists($cache);
+
+    $resolver = new Illuminate\View\Engines\EngineResolver();
+    $compiler = new Illuminate\View\Compilers\BladeCompiler($files, $cache);
+    $resolver->register('blade', static fn () => new Illuminate\View\Engines\CompilerEngine($compiler, $files));
+    $resolver->register('php', static fn () => new Illuminate\View\Engines\PhpEngine($files));
+
+    $finder = new Illuminate\View\FileViewFinder($files, []);
+    $finder->addNamespace('aAnalytics', aanalyticsPath('views'));
+
+    $factory = new Illuminate\View\Factory($resolver, $finder, new Illuminate\Events\Dispatcher($container));
+    $factory->setContainer($container);
+    $container->instance('view', $factory);
+    $container->instance(Illuminate\Contracts\View\Factory::class, $factory);
+
+    return $factory;
+}
+
+/** A manager request to the module, as the routing module would hand it over. */
+function aanalyticsManagerRequest(string $method = 'GET', string $path = '/', array $parameters = [], array $headers = []): Illuminate\Http\Request
+{
+    $request = Illuminate\Http\Request::create('/manager/modules/' . md5('aAnalytics') . $path, $method, $parameters);
+
+    foreach ($headers as $name => $value) {
+        $request->headers->set($name, $value);
+    }
+
+    return $request;
 }
