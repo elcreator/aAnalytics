@@ -5,6 +5,8 @@
   w.__aa = 1;
   var E = s.getAttribute('data-e') || '/_e',
     D = +s.getAttribute('data-d') || 0,
+    X = (s.getAttribute('data-dl') || '').split(' '),
+    A = !s.hasAttribute('data-na'),
     dnt = n.doNotTrack == '1' || w.doNotTrack == '1',
     gpc = n.globalPrivacyControl === true,
     pid, ms, since, top, sent, here, ref = d.referrer;
@@ -74,6 +76,31 @@
     }
   }
 
+  function ev(n, p, v) {
+    var o = { k: 'ev', d: D, u: here || url(), n: n };
+    if (p) o.pr = p;
+    if (typeof v == 'number') o.v = v;
+    send(o);
+  }
+
+  // Never a query string, mail address or phone number.
+  d.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href]'), p, x, h;
+    if (!a) return;
+    p = a.protocol;
+    if (p == 'mailto:' || p == 'tel:') return A && ev(p.slice(0, -1));
+    if (!p || p.indexOf('http')) return;
+    h = a.host != location.host;
+    x = (a.pathname.match(/\.(\w+)$/) || [])[1];
+    x = x && x.toLowerCase();
+    if (x && X.indexOf(x) > -1) ev('download', { url: (h ? a.host : '') + a.pathname, ext: x });
+    else if (A && h) ev('outbound', { url: a.host + a.pathname });
+  }, true);
+  d.addEventListener('submit', function (e) {
+    var f = e.target.getAttribute('data-aa-form');
+    if (A && f != null) ev('form', { form: f || e.target.id });
+  }, true);
+
   w.addEventListener('scroll', scroll, { passive: true });
   d.addEventListener('visibilitychange', function () {
     if (vis()) since = since || Date.now();
@@ -105,4 +132,11 @@
 
   if (d.prerendering) d.addEventListener('prerenderingchange', pv, { once: true });
   else pv();
+
+  // aa('event', name, props, value); replays the stub's queue.
+  var q = (w.aa && w.aa.q) || [];
+  w.aa = function (c, n, p, v) {
+    if (c == 'event') ev(n, p, v);
+  };
+  for (var i = 0; i < q.length; i++) w.aa.apply(w, q[i]);
 })(window, document, navigator);

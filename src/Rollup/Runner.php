@@ -3,6 +3,7 @@
 namespace Elcreator\aAnalytics\Rollup;
 
 use Carbon\Carbon;
+use Elcreator\aAnalytics\Goals\Goals;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Salt;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,8 @@ final class Runner
     public function run(?\DateTimeInterface $now = null): array
     {
         $now ??= Carbon::now();
+        // A long-lived worker must see goals edited since its last pass.
+        Goals::reset();
         $today = Salt::day($now);
         $marks = [];
         $from = (new \DateTimeImmutable($today))->modify('-1 day')->format('Y-m-d');

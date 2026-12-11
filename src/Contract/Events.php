@@ -179,6 +179,28 @@ final class Events
             $p = self::payload($args, ['name', 'props', 'value', 'user_id']);
             $name = BeaconPayload::eventName($p['name'] ?? null);
 
+            if ($name !== null) {
+                self::emit($name, is_array($p['props'] ?? null) ? $p['props'] : null, $p['value'] ?? null);
+            }
+        } catch (\Throwable) {
+            // The caller's action goes on without its event.
+        }
+    }
+
+    /**
+     * Buffer one server-side `aa_events` row (no beacon id, so no claim). The visitor hash is
+     * made only on a front-end request whose privacy outcome allows it; `$client` may name the
+     * `ip` and `ua` the caller saw (aSocial passes them), else the request's are used. In a
+     * console the row is written at once and has no visitor.
+     *
+     * @param array<string, mixed>|null $props passed through the beacon props rules
+     * @param array{ip?: mixed, ua?: mixed} $client
+     */
+    public static function emit(string $name, ?array $props, mixed $value = null, array $client = []): void
+    {
+        try {
+            $name = BeaconPayload::eventName($name);
+
             if (!Config::isEnabled() || $name === null) {
                 return;
             }
@@ -190,8 +212,16 @@ final class Events
                 return;
             }
 
-            $ip = $request !== null && Privacy::allowsVisitorHash($privacy) ? Ip::client($request) : null;
-            $props = BeaconPayload::props($p['props'] ?? null);
+            $ip = null;
+            $ua = null;
+
+            if ($request !== null && Privacy::allowsVisitorHash($privacy)) {
+                $ip = is_string($client['ip'] ?? null) ? Ip::normalise($client['ip']) : null;
+                $ip ??= Ip::client($request);
+                $ua = is_string($client['ua'] ?? null) ? $client['ua'] : (string) $request->headers->get('User-Agent', '');
+            }
+
+            $props = BeaconPayload::props($props);
             $siteKey = SiteKey::current();
             $ts = Carbon::now()->format('Y-m-d H:i:s');
 
@@ -206,10 +236,10 @@ final class Events
                     'doc_id' => $request !== null ? (int) (evo()->documentIdentifier ?? 0) : 0,
                     'name' => $name,
                     'props' => $props !== null ? json_encode($props, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
-                    'value' => BeaconPayload::eventValue($p['value'] ?? null),
+                    'value' => BeaconPayload::eventValue(is_string($value) && is_numeric($value) ? (float) $value : $value),
                 ],
                 ip: $ip,
-                userAgent: $ip !== null ? (string) $request->headers->get('User-Agent', '') : null,
+                userAgent: $ip !== null ? $ua : null,
             ));
             self::flushInConsole();
         } catch (\Throwable) {

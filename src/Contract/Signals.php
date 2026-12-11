@@ -65,48 +65,60 @@ class Signals
     public function record(string $kind, array $context): void
     {
         try {
-            if (!Config::isEnabled() || preg_match('/^[A-Za-z0-9_.:-]{1,48}$/', $kind) !== 1) {
-                return;
+            $record = Config::isEnabled() ? self::signalRecord($kind, $context, $this->site()) : null;
+
+            if ($record !== null) {
+                Buffer::add($record);
+                Events::flushInConsole();
             }
-
-            $ip = Ip::normalise(is_string($context['ip'] ?? null) ? $context['ip'] : Ip::client());
-            $ua = is_string($context['ua'] ?? null) ? $context['ua'] : '';
-            $detail = is_array($context['detail'] ?? null) ? $context['detail'] : [];
-
-            foreach ($context as $key => $value) {
-                if (!in_array($key, ['ip', 'severity', 'method', 'path', 'ua', 'detail'], true) && (is_scalar($value) || $value === null)) {
-                    $detail[$key] = $value;
-                }
-            }
-
-            $detail = BeaconPayload::props($detail);
-            $siteKey = $this->site();
-            $ts = Carbon::now()->format('Y-m-d H:i:s');
-            $method = strtoupper(BeaconPayload::string($context['method'] ?? '', 10));
-
-            Buffer::add(new Record(
-                kind: Record::SIGNAL,
-                beacon: '',
-                siteKey: $siteKey,
-                ts: $ts,
-                row: [
-                    'ts' => $ts,
-                    'site_key' => $siteKey,
-                    'ip' => $ip !== null ? inet_pton($ip) : null,
-                    'subnet' => $ip !== null ? (string) Ip::subnet($ip) : '',
-                    'kind' => $kind,
-                    'severity' => max(0, min(255, (int) ($context['severity'] ?? 0))),
-                    'method' => preg_match('/^[A-Z]{1,10}$/', $method) === 1 ? $method : '',
-                    'path' => is_string($context['path'] ?? null) ? BeaconPayload::string(Enricher::page($context['path'])['path'], 1024) : '',
-                    'ua_hash' => $ua !== '' ? substr(hash('sha256', $ua, true), 0, 8) : null,
-                    'detail' => $detail !== null ? json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
-                    'origin' => self::ORIGIN,
-                ],
-            ));
-            Events::flushInConsole();
         } catch (\Throwable) {
             // A signal that cannot be built is lost; the caller's request goes on.
         }
+    }
+
+    /**
+     * The `aa_signals` record behind {@see record()}, also built by the collector's own
+     * detectors (origin `collect`). Null for an invalid kind.
+     */
+    public static function signalRecord(string $kind, array $context, string $siteKey, string $origin = self::ORIGIN): ?Record
+    {
+        if (preg_match('/^[A-Za-z0-9_.:-]{1,48}$/', $kind) !== 1) {
+            return null;
+        }
+
+        $ip = Ip::normalise(is_string($context['ip'] ?? null) ? $context['ip'] : Ip::client());
+        $ua = is_string($context['ua'] ?? null) ? $context['ua'] : '';
+        $detail = is_array($context['detail'] ?? null) ? $context['detail'] : [];
+
+        foreach ($context as $key => $value) {
+            if (!in_array($key, ['ip', 'severity', 'method', 'path', 'ua', 'detail'], true) && (is_scalar($value) || $value === null)) {
+                $detail[$key] = $value;
+            }
+        }
+
+        $detail = BeaconPayload::props($detail);
+        $ts = Carbon::now()->format('Y-m-d H:i:s');
+        $method = strtoupper(BeaconPayload::string($context['method'] ?? '', 10));
+
+        return new Record(
+            kind: Record::SIGNAL,
+            beacon: '',
+            siteKey: $siteKey,
+            ts: $ts,
+            row: [
+                'ts' => $ts,
+                'site_key' => $siteKey,
+                'ip' => $ip !== null ? inet_pton($ip) : null,
+                'subnet' => $ip !== null ? (string) Ip::subnet($ip) : '',
+                'kind' => $kind,
+                'severity' => max(0, min(255, (int) ($context['severity'] ?? 0))),
+                'method' => preg_match('/^[A-Z]{1,10}$/', $method) === 1 ? $method : '',
+                'path' => is_string($context['path'] ?? null) ? BeaconPayload::string(Enricher::page($context['path'])['path'], 1024) : '',
+                'ua_hash' => $ua !== '' ? substr(hash('sha256', $ua, true), 0, 8) : null,
+                'detail' => $detail !== null ? json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
+                'origin' => substr($origin, 0, 8),
+            ],
+        );
     }
 
     /**

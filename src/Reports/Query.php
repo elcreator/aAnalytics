@@ -196,6 +196,18 @@ final class Query
         return $this->top('events', $from, $to, ['count', 'visitors', 'value_sum'], $limit);
     }
 
+    /** @return array<string, array{goal: string, conversions: int, visitors: int, value_sum: float}> by goal key */
+    public function goals(string $from, string $to): array
+    {
+        $out = [];
+
+        foreach ($this->top('goals', $from, $to, ['conversions', 'visitors', 'value_sum'], 1000) as $row) {
+            $out[$row['goal']] = $row;
+        }
+
+        return $out;
+    }
+
     /**
      * The last `$minutes` straight from `aa_hits`, with the rollups' pageview filter.
      *

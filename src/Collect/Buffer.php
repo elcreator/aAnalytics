@@ -35,7 +35,7 @@ final class Buffer
     }
 
     /**
-     * Hash, strip the IP and user agent, and hand the records to the writer. Failures are
+     * Hash, run the download guard, strip the IP and user agent, and hand the records to the writer. Failures are
      * swallowed: analytics must never break the request it rides on.
      */
     public static function flush(): int
@@ -48,7 +48,15 @@ final class Buffer
         }
 
         try {
-            return self::writer()->write(self::anonymise($records));
+            $records = self::hash($records);
+
+            try {
+                $records = array_merge($records, DownloadGuard::inspect($records));
+            } catch (\Throwable $e) {
+                self::report($e);
+            }
+
+            return self::writer()->write(self::strip($records));
         } catch (\Throwable $e) {
             self::report($e);
 
@@ -84,7 +92,7 @@ final class Buffer
      * @param list<Record> $records
      * @return list<Record>
      */
-    private static function anonymise(array $records): array
+    private static function hash(array $records): array
     {
         $memo = [];
 
@@ -94,7 +102,20 @@ final class Buffer
                 $memo[$key] ??= VisitorHash::make((string) $record->ip, (string) $record->userAgent, $record->siteKey, new \DateTimeImmutable($record->ts));
                 $record->visitor = $memo[$key];
             }
+        }
 
+        return $records;
+    }
+
+    /**
+     * No writer ever sees an IP or a user agent (a signal row carries its packed IP in `row`).
+     *
+     * @param list<Record> $records
+     * @return list<Record>
+     */
+    private static function strip(array $records): array
+    {
+        foreach ($records as $record) {
             $record->ip = null;
             $record->userAgent = null;
         }

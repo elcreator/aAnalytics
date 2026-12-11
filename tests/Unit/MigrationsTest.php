@@ -8,7 +8,7 @@ use Illuminate\Database\QueryException;
 
 const AANALYTICS_TABLES = [
     'aa_hits', 'aa_events', 'aa_vitals', 'aa_signals',
-    'aa_actors', 'aa_actor_evidence', 'aa_annotations', 'aa_salts', 'aa_sessions_live', 'aa_identities', 'aa_rollup_state', 'aa_beacons',
+    'aa_actors', 'aa_actor_evidence', 'aa_annotations', 'aa_salts', 'aa_sessions_live', 'aa_identities', 'aa_rollup_state', 'aa_beacons', 'aa_goals',
     'aa_totals_daily', 'aa_pages_daily', 'aa_sources_daily', 'aa_devices_daily', 'aa_geo_daily', 'aa_events_daily',
     'aa_goals_daily', 'aa_vitals_daily', 'aa_bots_daily', 'aa_security_daily',
 ];

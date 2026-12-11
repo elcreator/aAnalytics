@@ -4,7 +4,7 @@
     evo-ui; with evo-ui (3.6+) it takes evo-ui's assets and theme classes.
 
     View data: $t (translator closure), $baseUrl, $csrfToken, $o (Overview::build(), null on the doctor tab or
-    without tables), $c (content tab data, else null), $sites,
+    without tables), $c (content tab data, else null), $g (goals tab data, else null), $goalTypes, $sites,
     $presets, $canManage, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
 --}}
 @php
@@ -103,6 +103,7 @@
         <nav class="aa-tabs">
             <a href="{{ $link([]) }}" class="{{ $tab === 'overview' ? 'on' : '' }}">{{ $t('tab_overview') }}</a>
             <a href="{{ $link(['tab' => 'content']) }}" class="{{ $tab === 'content' ? 'on' : '' }}">{{ $t('tab_content') }}</a>
+            <a href="{{ $link(['tab' => 'goals']) }}" class="{{ $tab === 'goals' ? 'on' : '' }}">{{ $t('tab_goals') }}</a>
             @if($canManage)
                 <a href="{{ $link(['tab' => 'doctor']) }}" class="{{ $tab === 'doctor' ? 'on' : '' }}">{{ $t('tab_doctor') }}</a>
             @endif
@@ -135,11 +136,12 @@
     <form class="aa-bar" method="get" action="{{ $baseUrl }}/">
         <div class="aa-presets">
             @foreach($presets as $preset)
-                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['tab' => $tab === 'content' ? 'content' : null, 'period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null, 'group' => $c['group'] ?? null, 'tv' => $c['tv'] ?? null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
+                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['tab' => in_array($tab, ['content', 'goals'], true) ? $tab : null, 'period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null, 'group' => $c['group'] ?? null, 'tv' => $c['tv'] ?? null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
             @endforeach
         </div>
         <span class="aa-row">
             <input type="hidden" name="period" value="custom">
+            @if($g !== null)<input type="hidden" name="tab" value="goals">@endif
             @if($c !== null)
                 <input type="hidden" name="tab" value="content">
                 <input type="hidden" name="group" value="{{ $c['group'] }}">
@@ -160,7 +162,84 @@
         <span class="aa-muted">{{ $t('compared_with', ['from' => $o['previous']['from'], 'to' => $o['previous']['to']]) }}</span>
     </form>
 
-@if($c !== null)
+@if($g !== null)
+    @php $keepGoals = $keep + ['tab' => 'goals']; @endphp
+    <div class="aa-tables">
+        <section class="aa-card" style="grid-column:1/-1" id="aa-goals">
+            <h2>{{ $t('goals_title') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('goal_name') }}</th><th>{{ $t('goal_rule') }}</th><th class="n">{{ $t('goal_conversions') }}</th><th class="n">{{ $t('kpi_visitors') }}</th><th class="n">{{ $t('goal_rate') }}</th><th class="n">{{ $t('goal_value') }}</th><th></th></tr></thead>
+                <tbody>
+                @forelse($g['goals'] as $goal)
+                    <tr>
+                        <td>{{ $goal['label'] }} <span class="aa-muted">{{ $goal['key'] }}</span></td>
+                        <td class="p">{{ $t('goal_type_' . $goal['type']) }}: {{ $goal['rule'] }}</td>
+                        <td class="n">{{ $num($goal['conversions']) }}</td>
+                        <td class="n">{{ $num($goal['visitors']) }}</td>
+                        <td class="n">{{ $goal['rate'] === null ? '–' : number_format($goal['rate'], 1) . '%' }}</td>
+                        <td class="n">{{ number_format($goal['value_sum'], 2, '.', ' ') }}</td>
+                        <td class="n">
+                            @if($goal['source'] === 'db' && $canManage)
+                                <form class="aa-inline" method="post" action="{{ $baseUrl }}/goals/{{ $goal['id'] }}/delete">
+                                    <input type="hidden" name="_token" value="{{ $csrfToken }}">
+                                    @foreach($keepGoals as $name => $value)<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endforeach
+                                    <button type="submit" title="{{ $t('goal_delete') }}">×</button>
+                                </form>
+                            @elseif($goal['source'] === 'config')
+                                <span class="aa-muted">{{ $t('goal_source_config') }}</span>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="7" class="aa-muted">{{ $t('goals_none') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+            <p class="aa-muted">{{ $t('goals_rate_hint', ['sessions' => $num($g['sessions'])]) }}</p>
+            @if($canManage)
+                <form class="aa-row" method="post" action="{{ $baseUrl }}/goals" style="margin-top:.5rem">
+                    <input type="hidden" name="_token" value="{{ $csrfToken }}">
+                    @foreach($keepGoals as $name => $value)<input type="hidden" name="{{ $name }}" value="{{ $value }}">@endforeach
+                    <input type="text" name="key" maxlength="64" required pattern="[a-z0-9][a-z0-9_.\-]*" placeholder="{{ $t('goal_key') }}" aria-label="{{ $t('goal_key') }}">
+                    <input type="text" name="label" maxlength="191" placeholder="{{ $t('goal_label') }}" aria-label="{{ $t('goal_label') }}">
+                    <select name="type" aria-label="{{ $t('goal_rule') }}">
+                        @foreach($goalTypes as $type)<option value="{{ $type }}">{{ $t('goal_type_' . $type) }}</option>@endforeach
+                    </select>
+                    <select name="by" aria-label="{{ $t('goal_type_pageview') }}">
+                        @foreach(['path', 'doc_id', 'template'] as $by)<option value="{{ $by }}">{{ $t('goal_by_' . $by) }}</option>@endforeach
+                    </select>
+                    <input type="text" name="match" maxlength="1024" required placeholder="{{ $t('goal_match') }}" aria-label="{{ $t('goal_match') }}" style="flex:1;min-width:10rem">
+                    <input type="text" name="props" maxlength="500" placeholder="{{ $t('goal_props') }}" aria-label="{{ $t('goal_props') }}">
+                    <input type="text" name="value" maxlength="20" inputmode="decimal" placeholder="{{ $t('goal_value') }}" aria-label="{{ $t('goal_value') }}" style="width:6rem">
+                    <button type="submit">{{ $t('goal_add') }}</button>
+                </form>
+            @endif
+        </section>
+        <section class="aa-card" style="grid-column:1/-1" id="aa-funnels">
+            <h2>{{ $t('funnels_title') }}</h2>
+            @forelse($g['funnels'] as $funnel)
+                <h3 style="font-size:.95rem;margin:.75rem 0 .25rem">{{ $funnel['label'] }}
+                    <span class="aa-muted">{{ $funnel['window'] === 'session' ? $t('funnel_window_session') : $t('funnel_window_seconds', ['seconds' => $funnel['window']]) }} · {{ $t('funnel_range', ['from' => $funnel['from'], 'to' => $funnel['to']]) }}</span></h3>
+                <table>
+                    <thead><tr><th>{{ $t('funnel_step') }}</th><th class="n">{{ $t('funnel_reached') }}</th><th class="n">{{ $t('funnel_from_previous') }}</th><th class="n">{{ $t('funnel_overall') }}</th><th class="n">{{ $t('funnel_drop') }}</th></tr></thead>
+                    <tbody>
+                    @foreach($funnel['steps'] as $i => $step)
+                        <tr>
+                            <td>{{ $i + 1 }}. {{ $step['label'] }}</td>
+                            <td class="n">{{ $num($step['count']) }}</td>
+                            <td class="n">{{ $step['rate'] === null ? '–' : number_format($step['rate'], 1) . '%' }}</td>
+                            <td class="n">{{ $step['overall'] === null ? '–' : number_format($step['overall'], 1) . '%' }}</td>
+                            <td class="n">{{ $i === 0 ? '–' : $num($step['drop']) }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            @empty
+                <p class="aa-muted">{{ $t('funnels_none') }}</p>
+            @endforelse
+        </section>
+    </div>
+@elseif($c !== null)
     @php
         $groupLink = static fn (array $params): string => $link($params + ['tab' => 'content', 'group' => $c['group'], 'tv' => $c['tv'] !== '' ? $c['tv'] : null]);
         $groupLabel = static function (array $row) use ($c, $t): string {

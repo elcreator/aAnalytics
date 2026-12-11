@@ -16,33 +16,38 @@ responders. Observe-only by default.
 ```
 config/aAnalytics.php        merged under cms.settings.aAnalytics (Support\Config::KEY)
 database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 state (actors, evidence, annotations,
-                             salts, sessions_live, identities, rollup_state, beacons), 000003 aa_*_daily rollups
+                             salts, sessions_live, identities, goals, rollup_state, beacons), 000003 aa_*_daily rollups
                              (incl. aa_totals_daily), 000004 permissions
 lang/en/global.php           the only locale; edited by hand
 views/                       page.blade.php (the manager page: server-rendered, no JS, evo-ui theme when present;
-                             tabs overview, content, doctor), document.blade.php (document form tab), denied.blade.php
+                             tabs overview, content, goals, doctor), document.blade.php (document form tab), denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
-resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 1536 bytes gzip -9 (test)
+resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 2048 bytes gzip -9 (test)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + `aanalytics.signals`. boot(): migrations,
-                             lang, views, contract listeners (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
+                             lang, views, contract + conversion listeners (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
                              Blade directive, Latte extension
 src/Capture/                 Beacon (the one tag renderer), Injector, Listeners (OnWebPagePrerender, OnWebPageInit,
                              OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
 src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag), Channel (classifier),
-                             OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter
+                             OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter,
+                             DownloadGuard (download_repeat signal, in the deferred flush)
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
                              PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
                              ReportCommand (aa:report), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
-src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /doctor; POST /annotations,
-                             /annotations/{id}/delete
+src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /doctor;
+                             POST /annotations, /annotations/{id}/delete, /goals, /goals/{id}/delete
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
                              (OnManagerWelcomeHome); DocumentPanel (OnDocFormRender tab)
 src/Contract/                Signals (`aanalytics.signals`, contract v1), Edge (soft accessor of `acloudflare.edge`),
                              Events (aCloudflare.* and aAnalytics.Track listeners), DailyReports (aAnalytics.PageStats,
                              aAnalytics.NotFoundReport)
+src/Goals/                   Goals (config `goals` + aa_goals, normalise/match, glob -> anchored regex), Funnels (config
+                             `funnels`, raw data, session or visitor window, cached)
+src/Integrations/            Conversions (sCommerce.*, aSocial OnSocialAuth*, afina.* string events), AFina (outbox
+                             message mapper `aanalytics/conversions.v1`; not registered with aFina yet)
 src/Doctor/                  Doctor (read-only checks, shared by aa:doctor and the page), Probe (HTTP self-check, Guzzle)
 src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
 src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
@@ -58,7 +63,7 @@ src/Support/                 Config, Lang, Permissions, Manager (evo-ui detectio
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
 
-Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
+Planned directories (`Classify`, `Security`, `Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
 
 ## Facts and traps
 
@@ -82,8 +87,14 @@ Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Ga
   Injection only for text/html (core's sent header, then `contentTypes`, then `documentObject.contentType`) and never
   for a body that is valid JSON.
 - **e.js** must keep to the wire format; every item gets a fresh `id` (engagement carries `pid`). Click-id values are
-  replaced by `1` client-side. DNT/GPC go as flags; the policy is the server's. Size budget is tested: trim before
-  adding features.
+  replaced by `1` client-side. DNT/GPC go as flags; the policy is the server's. Size budget (2 KB gzip) is tested:
+  trim before adding features. `aa('event', name, props, value)` replaces the inline stub's `window.aa` and replays
+  `aa.q`; the stub is `Beacon::STUB`, which the injector puts before the first `</head>` (`beacon.stub`), for managers
+  too (never stripped: page scripts calling `aa()` must not throw); `Beacon::tag()` does not include it. Automatic events
+  (one delegated capture-phase click and submit listener): `download` (extensions from the tag's `data-dl`, which
+  `Beacon::tag()` fills from `events.downloads`), `outbound`, `mailto`, `tel`, `form` (`data-aa-form`); `data-na`
+  turns all but downloads off. The server repeats the privacy cut (`Collector::eventProps`): link URLs lose query and
+  fragment, `mailto`/`tel` lose all props. The JS is only checked with a node fake-DOM smoke (not in the suite).
 - **Server hits and 404s** (`ServerCapture`): the events only note the request and schedule one deferred `finish()`,
   which reads `http_response_code()` (seam: `ServerCapture::$status`) and writes at most one row: a 404 seen via
   `OnPageNotFound` (never sampled, `doc_id` 0), else the noted document hit with its final status. A router's 200/301
@@ -125,6 +136,29 @@ Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Ga
   pageviews are credited to the first touch. `aa_pages_daily.exits` = last pageview of a session; `scroll_25..100` are
   cumulative "reached" counters (`Query::scrollBands()` turns them into bands). Bounce = at most
   `reports.bounce_pageviews` pageviews and under `reports.bounce_engaged_s` engaged in total (0 = time ignored).
+- **Events and sessions**: a beacon event gets the session of a pageview in the same batch, else
+  `Sessions::find()` (read-only `SessionStore::find()`, never extends or opens one) of the same visitor; server events
+  (`Events::emit()`: Track and the adapters) get one the same way on a front-end request. Console events have none.
+- **Goals** (`Goals\Goals`): `pageview` (path glob, doc ids, template ids; once per session, every time without a
+  session), `event` / `server` (name + props filter, `*` = present; every occurrence; value = event value ?? goal value).
+  Config goals win over `aa_goals` rows with the same key; definitions are cached per process (`Goals::reset()`, also at
+  the start of every rollup pass and of the Goals tab). Adding/deleting a stored goal rewinds the `hits`/`events`
+  watermarks to 0, so the next pass rebuilds every day back to `Runner::floor()`; config edits do not. `Rollup\Day` fills `aa_goals_daily`; a goal edit reaches only days recomputed later
+  (raw_days). Template goals read `site_content` once per site-day through `Support\Documents`.
+- **Downloads**: every `download` event is stored; the rollup counts one per (visitor, props.url) per
+  `events.download_window` (events rollup and goals alike, hashless rows always count). `Collect\DownloadGuard` runs in
+  `Buffer::flush()` between hashing and stripping (it needs the IP for the signal), reads earlier downloads of the
+  visitor from `aa_events` and adds one `download_repeat` signal (origin `collect`) when the count crosses
+  `events.download_signal`. Never raise signals from the rollup: it reruns every 5 minutes.
+- **Funnels** (`Goals\Funnels`): config only, at least two valid steps; raw hits (pageview scope) + events, units =
+  session (events without one join the visitor's session open at that time) or visitor hash with a window (cookieless:
+  never across midnight). Step N+1 at or after step N (same second allowed; one row never fills two steps), every
+  first-step occurrence tried as a start. `report()` cuts the range at `Runner::floor()` and caches in the bound
+  `cache` store for `funnel_cache` seconds.
+- **Sibling conversions** (`Integrations\Conversions`, registered with the contract events in every context, once per
+  dispatcher): payloads read via `Conversions::field()` (array, ArrayAccess, `toArray()`, properties), whitelisted
+  props only (order id, currency, status, provider). The sCommerce/aSocial/aFina event names and payload shapes come
+  from the roadmap, not from their code: verify against the real packages before relying on them.
 - **Pinned shapes**: `Query::pages()`, `Signals::pageStats()` and the `aAnalytics.PageStats` payload keep their v1
   keys; new metrics get new `Query` methods (`entryPages`, `exitPages`, `channels`, `campaigns`, `documents`,
   `scroll`).
@@ -163,9 +197,11 @@ Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Ga
 - **Never log secrets.** Login hooks carry plaintext passwords, so their payloads are never stored. Query strings
   pass `Support\Redactor` (names matched by whole word: `access_token` yes, `postcode` no), and request bodies are
   never stored.
-- **Manager module**: one server-rendered Blade page (tabs overview, content, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
+- **Manager module**: one server-rendered Blade page (tabs overview, content, goals, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
   `$t` closure (`Lang::get`), never `__()`, and the controller resolves `view` from the container (no `view()` /
-  `response()` helpers). Reading needs `aanalytics`; annotations and the doctor need `aanalytics_manage`. POSTs check
+  `response()` helpers). Reading needs `aanalytics`; annotations, goals and the doctor need `aanalytics_manage`.
+  `ManagerController::base()` strips a fixed list of route suffixes: add every new route to it; `answer()` keeps `tab`
+  (content, goals) and `notice()` is a whitelist. POSTs check
   the permission first, then `Http\Csrf` (`$_SESSION['_token']`, `_token` field or `X-CSRF-TOKEN`), and answer 303
   back to the page (JSON when the client wants JSON). The `site` parameter is accepted only when that key has rollups.
   URLs come from the request path (`/manager/modules/<md5('aAnalytics')>`), never hardcoded.

@@ -3,6 +3,8 @@
 namespace Elcreator\aAnalytics\Rollup;
 
 use Elcreator\aAnalytics\Collect\Channel;
+use Elcreator\aAnalytics\Goals\Goals;
+use Elcreator\aAnalytics\Support\Documents;
 use Elcreator\aAnalytics\Support\Config;
 use Illuminate\Support\Facades\DB;
 
@@ -20,11 +22,16 @@ use Illuminate\Support\Facades\DB;
  * `sessions` for the first touch (source of the first pageview) and `last_sessions` for the last
  * touch (the last pageview that arrived from outside: not internal, not direct; else the first).
  * Pageviews without a session (DNT/GPC aggregate mode) count as views only.
+ *
+ * Downloads (`download` events) of the same file by the same visitor within
+ * `events.download_window` count once, in the events rollup and in goals alike. Goals follow
+ * {@see Goals}: a pageview goal counts once per session, an event goal every time. Goal
+ * definitions are read at rollup time, so a changed goal only affects days recomputed later.
  */
 final class Day
 {
     /** Rollup tables this class fills, by short name (`aa_<name>_daily`). */
-    public const TABLES = ['totals', 'pages', 'sources', 'devices', 'geo', 'events'];
+    public const TABLES = ['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals'];
 
     /** @var array<string, list<string>> dimension columns per rollup */
     public const DIMENSIONS = [
@@ -34,6 +41,7 @@ final class Day
         'devices' => ['device', 'browser', 'os', 'screen_class'],
         'geo' => ['country', 'lang'],
         'events' => ['name', 'doc_id'],
+        'goals' => ['goal'],
     ];
 
     /** @var array<string, list<string>> metric columns per rollup (every row carries all of them: one multi-row INSERT) */
@@ -44,6 +52,7 @@ final class Day
         'devices' => ['views', 'visitors'],
         'geo' => ['views', 'visitors'],
         'events' => ['count', 'visitors', 'value_sum'],
+        'goals' => ['conversions', 'visitors', 'value_sum'],
     ];
 
     public static function table(string $name): string
@@ -79,11 +88,32 @@ final class Day
         $sessions = [];
         $bounceViews = Config::bouncePageviews();
         $bounceMs = Config::bounceEngagedMs();
+        $goals = Goals::all();
+        $pageGoals = array_filter($goals, static fn (array $goal) => $goal['type'] === 'pageview');
+        $eventGoals = array_filter($goals, static fn (array $goal) => $goal['type'] !== 'pageview');
+        $templates = $pageGoals !== [] && Goals::needTemplates($pageGoals) ? $this->templates($siteKey, $day) : [];
+        $converted = [];
 
         foreach ($this->hits($siteKey, $day) as $hit) {
             $visitor = self::bytes($hit->visitor);
             $session = self::bytes($hit->session);
             $engaged = (int) $hit->engaged_ms;
+
+            foreach ($pageGoals as $key => $goal) {
+                if (!Goals::matchesPageview($goal, (int) $hit->doc_id, (string) $hit->path, $templates[(int) $hit->doc_id] ?? null)) {
+                    continue;
+                }
+
+                if ($session !== null) {
+                    if (isset($converted[$key][$session])) {
+                        continue;
+                    }
+
+                    $converted[$key][$session] = true;
+                }
+
+                $this->add($acc, 'goals', [$key], $visitor, ['conversions' => 1, 'value_sum' => $goal['value'] ?? 0.0]);
+            }
 
             $this->add($acc, 'totals', [], $visitor, ['views' => 1, 'engaged_ms' => $engaged]);
             $page = [(int) $hit->doc_id, (string) $hit->path];
@@ -121,11 +151,34 @@ final class Day
             $this->add($acc, 'sources', $session['last'], null, ['last_sessions' => 1]);
         }
 
+        $window = Config::downloadWindow();
+        $downloads = [];
+
         foreach ($this->events($siteKey, $day) as $event) {
-            $this->add($acc, 'events', [(string) $event->name, (int) $event->doc_id], self::bytes($event->visitor), [
-                'count' => 1,
-                'value_sum' => $event->value === null ? 0.0 : (float) $event->value,
-            ]);
+            $visitor = self::bytes($event->visitor);
+            $name = (string) $event->name;
+            $props = $event->props !== null ? json_decode((string) $event->props, true) : null;
+            $props = is_array($props) ? $props : null;
+
+            if ($name === 'download' && $visitor !== null && $window > 0) {
+                $file = $visitor . "\0" . (string) ($props['url'] ?? '');
+                $at = strtotime((string) $event->ts);
+
+                if (isset($downloads[$file]) && $at - $downloads[$file] < $window) {
+                    continue;
+                }
+
+                $downloads[$file] = $at;
+            }
+
+            $value = $event->value === null ? null : (float) $event->value;
+            $this->add($acc, 'events', [$name, (int) $event->doc_id], $visitor, ['count' => 1, 'value_sum' => $value ?? 0.0]);
+
+            foreach ($eventGoals as $key => $goal) {
+                if (Goals::matchesEvent($goal, $name, $props)) {
+                    $this->add($acc, 'goals', [$key], $visitor, ['conversions' => 1, 'value_sum' => $value ?? $goal['value'] ?? 0.0]);
+                }
+            }
         }
 
         $rows = [];
@@ -201,12 +254,25 @@ final class Day
         [$from, $to] = self::bounds($day);
 
         return DB::table('aa_events')
-            ->select(['id', 'name', 'doc_id', 'visitor', 'value'])
+            ->select(['id', 'ts', 'name', 'doc_id', 'visitor', 'props', 'value'])
             ->where('site_key', $siteKey)
             ->where('ts', '>=', $from)
             ->where('ts', '<', $to)
             ->orderBy('id')
             ->cursor();
+    }
+
+    /** @return array<int, int> doc id => template id of the day's pageview documents */
+    private function templates(string $siteKey, string $day): array
+    {
+        [$from, $to] = self::bounds($day);
+        $ids = Pageviews::scope(DB::table('aa_hits')->where('site_key', $siteKey)->where('ts', '>=', $from)->where('ts', '<', $to))
+            ->distinct()
+            ->pluck('doc_id')
+            ->map(static fn ($id) => (int) $id)
+            ->all();
+
+        return array_map(static fn (array $doc) => $doc['template'], Documents::meta($ids));
     }
 
     /** A binary column as a string (some PDO drivers hand back a stream); null or empty is none. */

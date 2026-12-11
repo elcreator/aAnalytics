@@ -38,7 +38,7 @@ final class Doctor
 
     public const TABLES = [
         'aa_hits', 'aa_events', 'aa_vitals', 'aa_signals',
-        'aa_actors', 'aa_actor_evidence', 'aa_annotations', 'aa_salts', 'aa_sessions_live', 'aa_identities', 'aa_rollup_state', 'aa_beacons',
+        'aa_actors', 'aa_actor_evidence', 'aa_annotations', 'aa_salts', 'aa_sessions_live', 'aa_identities', 'aa_rollup_state', 'aa_beacons', 'aa_goals',
     ];
 
     /**

@@ -35,6 +35,16 @@ final class Sessions
         );
     }
 
+    /** The visitor's open session (read-only), for events; null without a hash or a session. */
+    public static function find(?string $visitor, ?string $siteKey = null, ?DateTimeInterface $at = null): ?string
+    {
+        if ($visitor === null || $visitor === '') {
+            return null;
+        }
+
+        return self::store()->find(SiteKey::normalise($siteKey ?? SiteKey::current()), $visitor, $at ?? Carbon::now(), self::TIMEOUT);
+    }
+
     public static function purge(?DateTimeInterface $now = null): int
     {
         return self::store()->purge($now ?? Carbon::now(), self::TIMEOUT);
