@@ -43,7 +43,7 @@ it('seeds hits, events, vitals, goals and annotations, then rolls every day up',
         ->and($counts['aa_hits'])->toBeGreaterThan(1000)
         ->and($counts['aa_events'])->toBeGreaterThan(20)
         ->and($counts['aa_vitals'])->toBeGreaterThan(500)
-        ->and($counts['aa_goals'])->toBe(4)
+        ->and($counts['aa_goals'])->toBe(6)
         // Notes 9 and 2 days back plus the purge 4 days back; the 21-day note is outside 10 days.
         ->and($counts['aa_annotations'])->toBe(3)
         ->and(Capsule::table('aa_totals_daily')->distinct()->count('day'))->toBe(10)
@@ -132,7 +132,7 @@ it('gives demo pages whose template prints no </body> the demo HTML template, so
     $template = Capsule::table('site_templates')->where('templatealias', 'aanalytics-demo')->first();
 
     expect(Capsule::table('site_templates')->count())->toBe(3)
-        ->and($template->content)->toContain('</body>')->toContain('[~2~]')->toContain('[*content*]')->toContain('data-aa-form="newsletter"')->toContain('mailto:')
+        ->and($template->content)->toContain('</body>')->toContain('[~2~]')->toContain('[*content*]')->toContain('data-aa-form="contact"')->toContain('mailto:')
         ->and(Capsule::table('site_content')->whereIn('id', [1, 2])->pluck('template')->unique()->values()->all())->toBe([(int) $template->id])
         ->and(Capsule::table('site_content')->where('id', 3)->value('template'))->toBe(8)
         ->and(Capsule::table('aa_hits')->where('doc_id', 2)->exists())->toBeTrue();
