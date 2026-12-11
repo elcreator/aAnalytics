@@ -123,3 +123,23 @@ it('has an English message for every dynamically built key', function () {
 
     expect(array_values(array_diff($keys, array_keys($messages))))->toBe([]);
 });
+
+it('writes a custom composer.json that installs the --with sibling plugins from path repositories', function () {
+    $out = tempnam(sys_get_temp_dir(), 'aa-custom');
+    // The child inherits these; putenv works the same on Windows and POSIX shells.
+    putenv('PLUGIN_PACKAGE=elcreator/aanalytics');
+    putenv('PLUGIN_SLUG=aanalytics');
+    putenv('PLUGIN_WITH= elcreator/acloudflare=acloudflare broken= ');
+    $cmd = sprintf('"%s" %s %s', PHP_BINARY, escapeshellarg(aanalyticsPath('ci/lib/write-custom-composer.php')), escapeshellarg($out));
+
+    exec($cmd, $output, $code);
+    putenv('PLUGIN_PACKAGE');
+    putenv('PLUGIN_SLUG');
+    putenv('PLUGIN_WITH');
+    $json = json_decode((string) file_get_contents($out), true);
+    @unlink($out);
+
+    expect($code)->toBe(0)
+        ->and(array_column($json['repositories'], 'url'))->toBe(['packages/aanalytics', 'packages/acloudflare'])
+        ->and($json['require'])->toBe(['elcreator/aanalytics' => '@dev', 'elcreator/acloudflare' => '@dev']);
+});

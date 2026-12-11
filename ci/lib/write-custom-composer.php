@@ -15,12 +15,23 @@
  * PLUGIN_EXTRAS (optional, space-separated package names) are required at
  * any version: the plugin's own "conflict" section sets their minimums.
  *
- * Usage: PLUGIN_PACKAGE=... PLUGIN_SLUG=... [PLUGIN_EXTRAS=...] php write-custom-composer.php <path>
+ * PLUGIN_WITH (optional, space-separated `package=slug` pairs) are further
+ * plugins copied under core/custom/packages/<slug> (compose-evo.sh --with),
+ * installed from there like this one.
+ *
+ * Usage: PLUGIN_PACKAGE=... PLUGIN_SLUG=... [PLUGIN_EXTRAS=...] [PLUGIN_WITH=...] php write-custom-composer.php <path>
  */
 
 $custom = $argv[1] ?? '';
 $package = getenv('PLUGIN_PACKAGE') ?: '';
 $slug = getenv('PLUGIN_SLUG') ?: '';
+$with = [];
+foreach (preg_split('/\s+/', trim((string) getenv('PLUGIN_WITH')), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $pair) {
+    [$withPackage, $withSlug] = array_pad(explode('=', $pair, 2), 2, '');
+    if ($withPackage !== '' && $withSlug !== '') {
+        $with[$withPackage] = $withSlug;
+    }
+}
 $extras = preg_split('/\s+/', trim((string) getenv('PLUGIN_EXTRAS')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
 if ($custom === '' || $package === '' || $slug === '') {
@@ -47,8 +58,13 @@ $data = [
             // being zipped up and unpacked wherever the build is deployed.
             'options' => ['symlink' => false],
         ],
+        ...array_map(static fn(string $withSlug) => [
+            'type' => 'path',
+            'url' => 'packages/' . $withSlug,
+            'options' => ['symlink' => false],
+        ], array_values($with)),
     ],
-    'require' => [$package => '@dev'] + array_fill_keys($extras, '*'),
+    'require' => [$package => '@dev'] + array_fill_keys(array_keys($with), '@dev') + array_fill_keys($extras, '*'),
     'autoload' => ['psr-4' => ['EvolutionCMS\\Custom\\' => 'src/']],
 ];
 

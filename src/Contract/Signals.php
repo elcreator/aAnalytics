@@ -122,7 +122,9 @@ class Signals
     }
 
     /**
-     * Human pageviews (beacon, no bots) over whole days. `$host` null sums every site; a host
+     * Human pageviews (beacon, no bots) over whole days: every local day from `$from`'s to `$to`'s,
+     * both included (so `now - 24 h .. now` is two days; ask `today 00:00 .. now` for one; the
+     * same holds for pageStats()). `$host` null sums every site; a host
      * of this site (its request host, `site_url` or `collector.hosts`) gives the current site;
      * any other host is unknown: null.
      */

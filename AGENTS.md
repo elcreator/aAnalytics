@@ -92,7 +92,8 @@ src/Export/Exporter          CSV / JSONL of a report or raw rows (hits, events, 
 src/Demo/Seeder             aa:demo data: raw rows (hits, events, vitals, bot/404 server hits, attackers' signals),
                              demo pages + template, goals, annotations, then the real Scorer, Responder and Runner
 ci/                          CMS build pipeline copied from aMount/aCloudflare (plugin.env, smoke-extra.sh, demo files,
-                             router env prefix, compose name/image/port differ); .github/ workflows + docker
+                             router env prefix, compose name/image/port differ, compose-evo.sh --with); joint stand
+                             compose.joint.yaml + joint.sh (with ../aCloudflare); .github/ workflows + docker
 skills/aanalytics/SKILL.md   the agent skill (format of the sibling packages' skills)
 tests/                       Pest, in-memory SQLite built by the package's real migrations; stubs/ (TwoFactor, Mcp, SApi)
 ```
@@ -343,7 +344,8 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
 - **Contract with aCloudflare** (`src/Contract`): `aanalytics.signals` is bound in `register()` (not when disabled);
   its signatures are the contract (a test pins them), and changing one means a `VERSION` bump. Every method swallows
   errors and answers null or `[]`. `record()` buffers a `Record::SIGNAL` (`aa_signals`, packed IP in the row,
-  UA only as `ua_hash`, origin `contract`); `humanPageviews`/`pageStats` read rollups (whole days), `notFoundReport`
+  UA only as `ua_hash`, origin `contract`); `humanPageviews`/`pageStats` read rollups (whole days: every local day from
+  `$from`'s to `$to`'s, both included; aCloudflare asks `today - (N-1) days .. now`), `notFoundReport`
   raw 404 server hits, `vitalsSummary` raw vitals of the last 28 days (`metric => p75`, nearest rank), `actorScore` `aa_actors` by
   `Ip::actorKey()` (hex of the packed IP, or CIDR for a subnet). In a console `record()` and `Track` flush the buffer
   at once (the core's deferred flush is a shutdown function). `humanPageviews` host: null = all sites, a host of
@@ -394,6 +396,16 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
   `../../evolution` from `ci/`. `ci/router.php` hands paths it never serves (`/.env`, `/.git/...`) to the CMS as unknown
   friendly URLs, so the 404 sensor sees probes. Git Bash: pass `MSYS_NO_PATHCONV=1` for container paths, but not for
   `ci/demo.sh` (it needs the converted compose path). The full CMS build ships sTask (`Queue: stask`).
+- **Joint stand** (`ci/compose.joint.yaml`, project `aanalytics-joint`, port 8083, `ci/joint.sh`): aAnalytics plus
+  aCloudflare from `../aCloudflare` (`ACLOUDFLARE_SRC`), mounted at `/plugins/acloudflare` and installed by
+  `compose-evo.sh --with <dir>` (env `EVO_WITH` in the entrypoint; the sibling's own `ci/plugin.env` names it;
+  `write-custom-composer.php` gets `PLUGIN_WITH="package=slug ..."`). Seeds: aAnalytics `security.mode = suggest`
+  (site override = the package config with that value, `core/storage/cache/env.php` deleted), then `aa:demo --fresh`
+  (it empties annotations), then `cloudflare:demo --seed` (fake_api, real IP on). Its network is 172.64.250.0/24,
+  inside a Cloudflare range, so host requests come from a "Cloudflare peer" (172.64.250.1) and `CF-Connecting-IP`
+  is believed; that subnet shadows real Cloudflare addresses on the Docker host while the stand runs.
+  `tmp/joint_check.py` (outside git) checks the contract end to end. `--with`/`EVO_WITH` are aAnalytics-only drift
+  of the shared ci/ files.
 - **Manager login by curl** needs `Origin`/`Referer` (core CSRF referer check); on a fresh install `a=2` redirects to the
   settings page (`a=17`), so the dashboard widget is not reachable until they are saved. `tmp/demo_check.py` (outside git)
   holds the curl checks.

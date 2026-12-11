@@ -1,0 +1,42 @@
+# The joint stand: one CMS with aAnalytics and aCloudflare (from the sibling
+# checkout ../aCloudflare, installed by compose-evo.sh --with), both demo
+# seeds, Cloudflare simulated in-process (aCloudflare `api.fake_api`). It is
+# where the contract between the two packages is checked end to end.
+#
+#   ci/joint.sh                                           build, start, seed, print URLs
+#   docker.exe compose -f ci/compose.joint.yaml down -v   throw it all away
+#
+# CMS:  http://localhost:8083/manager/   admin / Passw0rd123
+#
+# The network sits inside a Cloudflare edge range (172.64.0.0/13), so a request
+# from the host reaches the CMS from the network gateway, a "Cloudflare peer":
+# aCloudflare's real-IP hook then believes `CF-Connecting-IP`, which is how
+# the stand shows aAnalytics using the visitor IP aCloudflare resolved. Nothing
+# in the stand talks to that range for real.
+
+name: aanalytics-joint
+
+services:
+  serve:
+    extends:
+      file: compose.yaml
+      service: serve
+    environment:
+      EVO_WITH: /plugins/acloudflare
+      PORT: ${PORT:-8083}
+    volumes:
+      - ${ACLOUDFLARE_SRC:-../../aCloudflare}:/plugins/acloudflare:ro
+    ports: !override
+      - "${PORT:-8083}:80"
+    networks:
+      - edge
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.64.250.0/24
+          gateway: 172.64.250.1
+
+volumes:
+  composer-cache:
