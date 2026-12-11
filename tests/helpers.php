@@ -1,0 +1,133 @@
+<?php
+
+use Elcreator\aAnalytics\Queue\SystemQueue;
+use Illuminate\Config\Repository;
+use Illuminate\Database\Capsule\Manager as Capsule;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Events\Dispatcher;
+use Illuminate\Support\Facades\Facade;
+
+/**
+ * Shared setup for the suite. Helpers are prefixed `aanalytics` so they never collide with
+ * another package's.
+ */
+
+/** The package root, for tests that read its files. */
+function aanalyticsPath(string $relative = ''): string
+{
+    return dirname(__DIR__) . ($relative === '' ? '' : '/' . ltrim($relative, '/'));
+}
+
+/** @return list<string> migration files in the order the CMS runs them */
+function aanalyticsMigrations(): array
+{
+    $files = glob(aanalyticsPath('database/migrations/*.php')) ?: [];
+    sort($files);
+
+    return $files;
+}
+
+/**
+ * A fresh container with an in-memory SQLite database built by the package's real migrations
+ * (none when `$migrate` is false), plus an empty config repository.
+ */
+function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
+{
+    $container = new AanalyticsTestContainer();
+    AanalyticsTestContainer::setInstance($container);
+    Facade::clearResolvedInstances();
+    Facade::setFacadeApplication($container);
+
+    $capsule = new Capsule();
+    $capsule->addConnection(['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+    $capsule->setEventDispatcher(new Dispatcher(new Illuminate\Container\Container()));
+    $capsule->setAsGlobal();
+    $capsule->bootEloquent();
+    Model::setConnectionResolver($capsule->getDatabaseManager());
+
+    $container->instance('db', $capsule->getDatabaseManager());
+    $container->instance('db.schema', $capsule->schema());
+    $container->instance('config', new Repository(['app' => ['fallback_locale' => 'en']]));
+
+    AanalyticsTestCore::$config = [];
+    AanalyticsTestCore::$permissions = [];
+
+    if ($migrate) {
+        aanalyticsMigrate();
+    }
+
+    return $container;
+}
+
+function aanalyticsMigrate(string $direction = 'up'): void
+{
+    $files = aanalyticsMigrations();
+
+    if ($direction === 'down') {
+        $files = array_reverse($files);
+    }
+
+    foreach ($files as $file) {
+        (require $file)->{$direction}();
+    }
+}
+
+/** The subset of the core's ACL tables the permissions migration writes to. */
+function aanalyticsCreateAclTables(): void
+{
+    $schema = Capsule::schema();
+
+    $schema->create('permissions_groups', function (Blueprint $table) {
+        $table->increments('id');
+        $table->string('name')->unique();
+        $table->string('lang_key')->default('');
+        $table->timestamps();
+    });
+
+    $schema->create('permissions', function (Blueprint $table) {
+        $table->increments('id');
+        $table->string('name');
+        $table->string('key')->unique();
+        $table->string('lang_key')->default('');
+        $table->integer('group_id')->nullable();
+        $table->integer('disabled')->nullable();
+        $table->timestamps();
+    });
+
+    $schema->create('role_permissions', function (Blueprint $table) {
+        $table->increments('id');
+        $table->string('permission');
+        $table->integer('role_id');
+        $table->timestamps();
+    });
+}
+
+/** The columns of the core's `system_cli_tasks` that {@see SystemQueue} writes. */
+function aanalyticsCreateSystemTasksTable(): void
+{
+    Capsule::schema()->create('system_cli_tasks', function (Blueprint $table) {
+        $table->increments('id');
+        $table->string('uuid', 36)->unique();
+        $table->string('type', 64);
+        $table->string('target', 191)->default('');
+        $table->string('requested_version', 191)->default('');
+        $table->string('status', 32)->default('queued');
+        $table->string('step', 64)->default('');
+        $table->unsignedSmallInteger('progress')->default(0);
+        $table->string('message', 255)->default('');
+        $table->longText('payload_json')->nullable();
+        $table->longText('result_json')->nullable();
+        $table->unsignedInteger('created_by')->nullable();
+        $table->string('locked_by', 191)->default('');
+        $table->unsignedInteger('attempt_count')->default(0);
+        $table->string('worker_host', 191)->default('');
+        $table->integer('worker_pid')->nullable();
+        $table->string('error_code', 64)->default('');
+        $table->string('catalog_snapshot_hash', 64)->default('');
+        $table->longText('requested_by_snapshot')->nullable();
+        $table->dateTime('cancellation_requested_at')->nullable();
+        $table->dateTime('created_at')->nullable();
+        $table->dateTime('updated_at')->nullable();
+    });
+}

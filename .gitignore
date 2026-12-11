@@ -2,3 +2,6 @@
 /tmp/
 /.idea/
 /proposal.pdf
+/vendor/
+/composer.lock
+/.phpunit.cache/
