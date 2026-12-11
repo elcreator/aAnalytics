@@ -20,7 +20,7 @@ database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 
                              aa_*_daily rollups (incl. aa_totals_daily, aa_bot_pages_daily), 000004 permissions
 lang/en/global.php           the only locale; edited by hand
 views/                       page.blade.php (the manager page: server-rendered, no JS, evo-ui theme when present;
-                             tabs overview, content, goals, bots, doctor), document.blade.php (document form tab), denied.blade.php
+                             tabs overview, content, goals, bots, security, doctor), document.blade.php (document form tab), denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 resources/bots.php           bundled known-bot list [name, class, regex, verify domains] (MIT, own work; Classify\Bots)
 resources/security.php       bundled probe paths, payload regexes and spam referrers (own work; Security\Patterns)
@@ -39,12 +39,14 @@ src/Classify/                Bots (UA list -> class/name, headless hint bits), B
                              VerifyJob (`verify-bots`)
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
                              PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
-                             ReportCommand (aa:report), VerifyBotsCommand (aa:verify-bots), ScoreCommand (aa:score), Schedules
+                             ReportCommand (aa:report), VerifyBotsCommand (aa:verify-bots), ScoreCommand (aa:score, then
+                             the responders), DigestCommand (aa:digest, 07:15), Schedules
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
-src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /bots.json, /doctor;
-                             POST /annotations, /annotations/{id}/delete, /goals, /goals/{id}/delete
+src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /bots.json,
+                             /security.json, /security.csv, /doctor; POST /annotations, /annotations/{id}/delete, /goals,
+                             /goals/{id}/delete, /security/action
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
                              (OnManagerWelcomeHome); DocumentPanel (OnDocFormRender tab)
 src/Contract/                Signals (`aanalytics.signals`, contract v1), Edge (soft accessor of `acloudflare.edge`),
@@ -58,7 +60,8 @@ src/Doctor/                  Doctor (read-only checks, shared by aa:doctor and t
 src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
 src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
                              Annotations (aa_annotations, kind `note`), Content (by document/parent/template/TV, tree),
-                             DocumentStats (the document tab's data), BotTraffic (the Bots tab, edgeStats())
+                             DocumentStats (the document tab's data), BotTraffic (the Bots tab, edgeStats()), Security
+                             (the Security tab: feed, actors, timeline, CSV)
 src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
 src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
                              -> dirty days -> replace), RollupJob (`rollup`)
@@ -67,7 +70,9 @@ src/Security/                Sensors (inline, in the flush: probe_path, not_foun
                              `*`), FormGuard (honeypot + signed time token), Detector / AbstractDetector / Batch / Signal /
                              ScoreDelta, Scorer (aa:score: detectors -> evidence -> score), ScoreJob (`score`),
                              Detectors/ (ProbePaths, NotFoundBurst, LoginFailures, PayloadSignatures, RateAndBreadth,
-                             Impersonation, HeaderAnomalies, FormSpam, ReferrerSpam, CodeGuessing, SoftSignals, NoJsClient)
+                             Impersonation, HeaderAnomalies, FormSpam, ReferrerSpam, CodeGuessing, SoftSignals, NoJsClient),
+                             Policy (states, allow), Responder (expiry, auto, manual, edge), Blocklist (compiled PHP array),
+                             Guard (request-time check), Challenge (Turnstile / captcha / pow), ProofOfWork, Digest (notify)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
 src/Support/                 Config, Lang, Permissions, Manager (evo-ui detection, escape(), moduleUrl()), Documents
                              (titles, parents, templates, TV values, tree; read-only); privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
@@ -172,10 +177,40 @@ Planned directories (`Mcp`, `Gateway`) are created by the card that first puts c
 - **Scores are derived, never incremented**: `Scorer::score()` = sum of the actor's evidence deltas, each halved per
   half-life of its detector (unknown detectors such as `edge`: 7 days). Each `ScoreDelta` is one evidence row
   (`reason`, `count`, `signals` ids, `paths`, detector extras). `refresh()` writes decayed scores back for actors
-  whose `score_at` is over an hour old. The scorer never touches `status` (observe-only). Window detectors fire when
+  whose `score_at` is over an hour old. The scorer never touches `status`; `Responder` does, after the pass. Subnets (`/24`, `/64`) get a `subnet`
+  evidence row (half-life 1 day) only when `security.subnet.min_ips` of their IP actors each have `min_score`; its
+  delta lifts the subnet to the `min_ips`-th highest member score (never harsher than its members), so a rerun adds
+  nothing. A compiled subnet block never catches a manager's recent IP or a verified bot (added to `allow`). Window detectors fire when
   a pass takes the window count across a multiple of the threshold (`AbstractDetector::crossed()`), so a rerun adds
   nothing. Weights/half-lives: class constants, `security.detectors.<name>` overrides; thresholds via
   `Config::securityThreshold()` (per-key defaults, the merge is shallow).
+- **Responders** (`Security\Responder`, run by `aa:score` / job `score` after the scorer): states `observe`,
+  `challenge` (score 50), `block` (100), `allow`; challenge and block always get `status_until`, manual allow none.
+  Modes: `observe` (default) enforces nothing at all, not even a manager's block (Guard, LoginPipe, edge, events
+  all check the mode); `suggest` enforces only what a manager does in the Security tab; `auto` also moves actors,
+  per state at most `security.auto.<state>` an hour (the rest get a `limited` row and stay suggestions). Auto acts
+  only on positive evidence with an id above the actor's last action row (`responder`, `manual`, `edge`), so an
+  expired block is not renewed by decay alone. Expiry runs in every mode. Every action is a delta-0 evidence row
+  (`responder` / `manual`, `{"action": ...}`; the hourly counts use JSON paths, never LIKE: MySQL reorders keys). Allowed
+  = manual allow, verified bot, allowlist / loopback / `SERVER_ADDR` / Cloudflare / trusted proxies, IPs in core
+  `active_user_sessions` of the last 7 days (`Policy`). Edge after the commit: `blockIp($ip, state, note, ttl)` when
+  `canBlock()` and under `security.auto.edge` (manual pushes are not limited), else `aAnalytics.ThreatDetected`;
+  never both; `edge_ref` `aanalytics:edge|event`. Expiry, unblock and allow fire `ThreatCleared` (and `unblockIp`
+  for our binding pushes). The contract has no `challengeIp`: challenge goes as `blockIp(..., 'challenge', ...)`.
+- **Local responder**: `Blocklist::compile()` writes `EVO_STORAGE_PATH/aanalytics/blocklist.php`
+  (`security.local.path`; tests set `Blocklist::$path`) after each pass, each manual action and each `IpActioned`;
+  temp file + rename (copy fallback), `opcache_invalidate`. A CLI compile cannot reset FPM's opcache with
+  `validate_timestamps=0`. `Guard::decide()` = mode + include + two array lookups (hex key, then subnet), no query
+  (tested); expiry is checked against `until` at request time. Front pages (`OnWebPageInit`/`OnPageNotFound`, before
+  `ServerCapture`) and the collector refuse only `block` (403, or 429 by `security.local.status`, `Retry-After`);
+  signed-in managers are never stopped on the front end. `Guard::terminate()` stays outside try/catch (a worker
+  ends a request by throwing); `Guard::$terminate` is the test seam.
+- **Challenge**: `LoginPipe` refuses a block before `$next()` (not noted as `login_failed`) with the core's
+  `ServiceActionException`, and a challenge unless `Challenge::passed()`. Method `auto` = aCloudflare's
+  `TurnstilePipe` on the pipeline (string name; it verifies by itself), else core captcha when GD exists, else
+  `ProofOfWork` (stateless HMAC token bound to the IP; no widget yet). Core `LogInOut::simpleLogin()` checks
+  `use_captcha` before the pipeline, so `Challenge::forceCaptcha()` sets it at manager boot and on
+  `OnManagerLoginFormPrerender` for a challenged client; the pipe also compares `$_SESSION['veriword']` itself.
 - **LoginPipe**: installed first under `cms.auth.pipeline['*']` in `register()` (every context, idempotent, a flat list
   read as `*`), no `implements` (cores without auth contracts). A throw from `$next()` is a failure and is rethrown
   untouched, except `ServiceActionException` with `TwoFactor::PENDING` (tests use `tests/stubs/TwoFactor.php` on
@@ -259,11 +294,12 @@ Planned directories (`Mcp`, `Gateway`) are created by the card that first puts c
 - **Never log secrets.** Login hooks carry plaintext passwords, so their payloads are never stored. Query strings
   pass `Support\Redactor` (names matched by whole word: `access_token` yes, `postcode` no), and request bodies are
   never stored.
-- **Manager module**: one server-rendered Blade page (tabs overview, content, goals, bots, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
+- **Manager module**: one server-rendered Blade page (tabs overview, content, goals, bots, security, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
   `$t` closure (`Lang::get`), never `__()`, and the controller resolves `view` from the container (no `view()` /
-  `response()` helpers). Reading needs `aanalytics`; annotations, goals and the doctor need `aanalytics_manage`.
+  `response()` helpers). Reading needs `aanalytics`; annotations, goals, security actions, the security CSV (raw IPs) and the doctor need
+  `aanalytics_manage`.
   `ManagerController::base()` strips a fixed list of route suffixes: add every new route to it; `answer()` keeps `tab`
-  (content, goals, bots) and `notice()` is a whitelist. POSTs check
+  (content, goals, bots, security; plus `actor` on security) and `notice()` is a whitelist. POSTs check
   the permission first, then `Http\Csrf` (`$_SESSION['_token']`, `_token` field or `X-CSRF-TOKEN`), and answer 303
   back to the page (JSON when the client wants JSON). The `site` parameter is accepted only when that key has rollups.
   URLs come from the request path (`/manager/modules/<md5('aAnalytics')>`), never hardcoded.

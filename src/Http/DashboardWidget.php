@@ -5,6 +5,8 @@ namespace Elcreator\aAnalytics\Http;
 use Elcreator\aAnalytics\Reports\Chart;
 use Elcreator\aAnalytics\Reports\Period;
 use Elcreator\aAnalytics\Reports\Query;
+use Elcreator\aAnalytics\Security\Digest;
+use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Lang;
 use Elcreator\aAnalytics\Support\Manager;
 use Elcreator\aAnalytics\Support\Permissions;
@@ -86,7 +88,30 @@ final class DashboardWidget
             $html .= '<p style="margin:.75rem 0 0;opacity:.7">' . $e(Lang::get('widget_empty')) . '</p>';
         }
 
+        $html .= self::securityAlert($now);
+
         return $html . '<p style="margin:.75rem 0 0"><a href="' . $e(Manager::moduleUrl()) . '" target="main">' . $e(Lang::get('widget_open')) . '</a></p></div>';
+    }
+
+    /** The notify responder's line: blocked, challenged and suggested actors, when there are any. */
+    public static function securityAlert(?\DateTimeInterface $now = null): string
+    {
+        try {
+            if (!Config::securityResponder('notify')) {
+                return '';
+            }
+
+            $counts = Digest::counts($now);
+
+            if (array_sum($counts) === 0) {
+                return '';
+            }
+
+            return '<p class="aa-security-alert" style="margin:.75rem 0 0;padding:.35rem .5rem;border-left:3px solid #b45309">'
+                . Manager::escape(Lang::get('widget_security', $counts)) . '</p>';
+        } catch (\Throwable) {
+            return '';
+        }
     }
 
     private static function stat(string $label, int $value): string

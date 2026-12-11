@@ -6,6 +6,7 @@ use Elcreator\aAnalytics\Capture\Beacon;
 use Elcreator\aAnalytics\Capture\LatteExtension;
 use Elcreator\aAnalytics\Classify\VerifyJob;
 use Elcreator\aAnalytics\Capture\Listeners;
+use Elcreator\aAnalytics\Console\DigestCommand;
 use Elcreator\aAnalytics\Console\DoctorCommand;
 use Elcreator\aAnalytics\Console\EraseCommand;
 use Elcreator\aAnalytics\Console\PartitionsCommand;
@@ -29,9 +30,11 @@ use Elcreator\aAnalytics\Queue\SystemQueue;
 use Elcreator\aAnalytics\Queue\SystemTaskHandler;
 use Elcreator\aAnalytics\Retention\PruneJob;
 use Elcreator\aAnalytics\Rollup\RollupJob;
+use Elcreator\aAnalytics\Security\Challenge;
 use Elcreator\aAnalytics\Security\LoginPipe;
 use Elcreator\aAnalytics\Security\ScoreJob;
 use Elcreator\aAnalytics\Support\Config;
+use Elcreator\aAnalytics\Support\Ip;
 use Elcreator\aAnalytics\Support\Permissions;
 use EvolutionCMS\ServiceProvider;
 use EvolutionCMS\Services\SystemTasks\SystemTaskRegistry;
@@ -85,6 +88,8 @@ class aAnalyticsServiceProvider extends ServiceProvider
 
         $this->registerDocumentPanel();
 
+        $this->registerLoginChallenge();
+
         $this->registerCollector();
 
         $this->registerCapture();
@@ -126,7 +131,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class, ScoreCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class, ScoreCommand::class, DigestCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);
@@ -136,6 +141,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
         Schedules::cron($this->app, ReportCommand::NAME, ReportCommand::CRON);
         Schedules::cron($this->app, VerifyBotsCommand::NAME, VerifyBotsCommand::CRON);
         Schedules::cron($this->app, ScoreCommand::NAME, ScoreCommand::CRON);
+        Schedules::cron($this->app, DigestCommand::NAME, DigestCommand::CRON);
     }
 
     /**
@@ -195,6 +201,28 @@ class aAnalyticsServiceProvider extends ServiceProvider
         }
 
         $this->app['events']->listen('evolution.OnManagerWelcomeHome', [DashboardWidget::class, 'handle']);
+    }
+
+    /**
+     * Manager requests only: a challenged client gets the core captcha on the login form and its
+     * POST (the core checks `use_captcha` before the login pipeline runs). Again on the form
+     * event, in case the settings were loaded after this boot. Reads only the compiled list.
+     */
+    protected function registerLoginChallenge(): void
+    {
+        $console = method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole();
+
+        if ($console || !(defined('IN_MANAGER_MODE') && IN_MANAGER_MODE === true)) {
+            return;
+        }
+
+        Challenge::forceCaptcha(Ip::client());
+
+        if ($this->app->bound('events')) {
+            $this->app['events']->listen('evolution.OnManagerLoginFormPrerender', static function (): void {
+                Challenge::forceCaptcha(Ip::client());
+            });
+        }
     }
 
     /** The "Analytics" tab of the document form: manager requests only, like the widget. */

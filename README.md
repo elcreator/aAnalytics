@@ -70,7 +70,15 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | `privacy.cookies` | `false` | opt-in cookie mode with identity stitching |
 | `ip.cloudflare` | `true` | without aCloudflare, believe `CF-Connecting-IP` when the connection comes from a Cloudflare edge (bundled ranges) |
 | `ip.trusted_proxies` | `[]` | IPs or CIDRs of your own reverse proxies whose `X-Forwarded-For` is believed |
-| `security.mode` | `observe` | `observe`, `suggest` or `respond` |
+| `security.mode` | `observe` | `observe` (record only, nothing is ever blocked), `suggest` (the Security tab proposes actions; only a manager's actions are enforced) or `auto` (challenge and block automatically within hourly limits; `respond` is an old alias) |
+| `security.states`, `security.ttl` | `50`/`100`, `3600`/`86400` | score from which an actor is challenged / blocked, and how long each lasts (seconds) |
+| `security.auto` | `50`, `20`, `10` | auto mode: most challenges, blocks and edge blocks per hour |
+| `security.subnet` | `3`, `50` | a /24 or /64 is scored only when this many of its IPs reach this score each |
+| `security.allowlist` | `[]` | IPs or CIDRs never challenged or blocked (the server's own, loopback, Cloudflare, trusted proxies, verified bots and recent manager IPs never are) |
+| `security.responders.*` | all `true` | turn off `local` (compiled PHP list checked on pages, the collector and logins), `challenge` (logins of challenged IPs), `edge` (aCloudflare `blockIp` or the `aAnalytics.ThreatDetected` event), `notify` (dashboard line, digest) |
+| `security.local` | `403`, `''` | HTTP status of a local block (`403` or `429`, with `Retry-After`) and the compiled file (default under the core storage) |
+| `security.challenge` | `auto`, `16` | `auto` (aCloudflare Turnstile, else the core captcha, else proof of work), `turnstile`, `captcha`, `pow`; proof-of-work bits |
+| `security.digest` | `''` | e-mail address for the daily security digest (`aa:digest`) |
 | `security.sensors` | `true` | cheap checks on server hits after the response: probe 404s, attack patterns in path and query, header anomalies, spam referrers, request rate |
 | `security.login_pipe` | `true` | add a pipe to the CMS login pipeline (`cms.auth.pipeline`, `*`) that sees failed logins; only a hash of the username is kept |
 | `security.rate` | `120`, `60`, `20` | per IP and minute: requests, distinct paths, distinct sequential ids before a `rate` signal |

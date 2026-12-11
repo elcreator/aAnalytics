@@ -6,6 +6,7 @@ use Elcreator\aAnalytics\Collect\BeaconPayload;
 use Elcreator\aAnalytics\Collect\Collector;
 use Elcreator\aAnalytics\Collect\OriginGuard;
 use Elcreator\aAnalytics\Collect\RateLimiter;
+use Elcreator\aAnalytics\Security\Guard;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Ip;
 use Illuminate\Http\Request;
@@ -52,6 +53,10 @@ final class CollectController
 
             $ip = Ip::client($request);
 
+            if (($blocked = Guard::blocked($ip)) !== null) {
+                return self::respond(Config::securityBlockStatus(), Guard::headers($blocked['retry']));
+            }
+
             if (!RateLimiter::attempt($ip ?? 'unknown', Config::collectorRateLimit())) {
                 return self::respond(429);
             }
@@ -70,8 +75,8 @@ final class CollectController
         return self::respond(204);
     }
 
-    private static function respond(int $status): Response
+    private static function respond(int $status, array $headers = []): Response
     {
-        return new Response('', $status, ['Cache-Control' => 'no-store']);
+        return new Response('', $status, $headers + ['Cache-Control' => 'no-store']);
     }
 }

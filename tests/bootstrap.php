@@ -58,6 +58,11 @@ final class AanalyticsTestCore
         return self::$config[$key] ?? $default;
     }
 
+    public function setConfig($key, $value): void
+    {
+        self::$config[$key] = $value;
+    }
+
     public function hasPermission($key): bool
     {
         return in_array((string) $key, self::$permissions, true);

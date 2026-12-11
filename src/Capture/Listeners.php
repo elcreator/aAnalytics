@@ -2,7 +2,9 @@
 
 namespace Elcreator\aAnalytics\Capture;
 
+use Elcreator\aAnalytics\Security\Guard;
 use Elcreator\aAnalytics\Support\Config;
+use Elcreator\aAnalytics\Support\Ip;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Http\Request;
 
@@ -40,6 +42,8 @@ final class Listeners
 
     public static function onWebPageInit($params = []): void
     {
+        self::guard();
+
         try {
             // A manager gets no beacon tag, so a server hit would make every manager a no-js visitor.
             if (self::frontend() && !(Config::beaconSkipManagers() && self::isManager())) {
@@ -52,12 +56,36 @@ final class Listeners
 
     public static function onPageNotFound($params = []): void
     {
+        self::guard();
+
         try {
             if (self::frontend() && !(Config::beaconSkipManagers() && self::isManager())) {
                 ServerCapture::pageNotFound(self::request());
             }
         } catch (\Throwable) {
             // Analytics never breaks a router.
+        }
+    }
+
+    /**
+     * The local responder, before the capture (a refused request feeds no sensor). The
+     * decision reads the compiled list only; ending the request stays outside the try, because
+     * a worker runtime ends it by throwing.
+     */
+    private static function guard(): void
+    {
+        $decision = null;
+
+        try {
+            if (self::frontend() && !self::isManager()) {
+                $decision = Guard::blocked(Ip::client(self::request()));
+            }
+        } catch (\Throwable) {
+            return;
+        }
+
+        if ($decision !== null) {
+            Guard::terminate($decision);
         }
     }
 

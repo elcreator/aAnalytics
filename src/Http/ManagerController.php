@@ -12,6 +12,8 @@ use Elcreator\aAnalytics\Reports\Content;
 use Elcreator\aAnalytics\Reports\Overview;
 use Elcreator\aAnalytics\Reports\Period;
 use Elcreator\aAnalytics\Reports\Query;
+use Elcreator\aAnalytics\Reports\Security;
+use Elcreator\aAnalytics\Security\Responder;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Documents;
 use Elcreator\aAnalytics\Support\Lang;
@@ -27,7 +29,8 @@ use Symfony\Component\HttpFoundation\Response as BaseResponse;
 /**
  * The manager module. One server-rendered page (works without evo-ui and without JavaScript);
  * state changes are plain POST forms with the CSRF token, answered by a 303 back to the page.
- * Reading (overview, content, goals, bots) needs `aanalytics`; annotations, goals and the doctor need `aanalytics_manage`.
+ * Reading (overview, content, goals, bots, security) needs `aanalytics`; annotations, goals, security actions,
+ * the security export and the doctor need `aanalytics_manage`.
  *
  * Never `response()` or `view()`: the CMS helpers need a booted container.
  */
@@ -48,12 +51,14 @@ final class ManagerController
             $wanted === 'content' => 'content',
             $wanted === 'goals' => 'goals',
             $wanted === 'bots' => 'bots',
+            $wanted === 'security' => 'security',
             default => 'overview',
         };
         $overview = null;
         $content = null;
         $goals = null;
         $bots = null;
+        $security = null;
         $sites = [];
         $notice = self::notice($request);
 
@@ -66,6 +71,7 @@ final class ManagerController
                 $content = $tab === 'content' ? self::contentData($request, $query, $period) : null;
                 $goals = $tab === 'goals' ? self::goalsData($query, $period) : null;
                 $bots = $tab === 'bots' ? BotTraffic::build($query, $period, $request->getHost()) : null;
+                $security = $tab === 'security' ? Security::build(self::text($request, 'filter'), self::text($request, 'actor')) : null;
             } catch (\Throwable) {
                 // Missing tables (migrations not run): the doctor says why; a viewer gets a short note.
                 $notice = ['kind' => 'error', 'text' => Lang::get('not_set_up')];
@@ -81,6 +87,9 @@ final class ManagerController
             'c' => $content,
             'g' => $goals,
             'b' => $bots,
+            's' => $security,
+            'securityActions' => Responder::ACTIONS,
+            'securityFilters' => Security::FILTERS,
             'goalTypes' => Goals::TYPES,
             'sites' => $sites,
             'presets' => array_keys(Period::PRESETS),
@@ -195,6 +204,51 @@ final class ManagerController
         return new JsonResponse(['ok' => true, 'site' => $query->siteKey(), 'period' => ['from' => $period->from, 'to' => $period->to]] + BotTraffic::build($query, $period, $request->getHost()));
     }
 
+    /** The Security tab as JSON: mode, counts, feed, actors (`filter`), one actor's timeline (`actor`). */
+    public function security(Request $request): JsonResponse
+    {
+        if (!self::may(Permissions::VIEW)) {
+            return self::fail('forbidden', 403);
+        }
+
+        return new JsonResponse(['ok' => true] + Security::build(self::text($request, 'filter'), self::text($request, 'actor')));
+    }
+
+    /** The actors as CSV; raw IPs, so managers only. */
+    public function securityExport(Request $request): BaseResponse
+    {
+        if (!self::may(Permissions::MANAGE)) {
+            return self::fail('forbidden', 403);
+        }
+
+        return new Response(Security::csv(self::text($request, 'filter') ?? 'all'), 200, [
+            'Content-Type' => 'text/csv; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="aanalytics-actors-' . date('Y-m-d') . '.csv"',
+            'Cache-Control' => 'no-store, private',
+        ]);
+    }
+
+    /** allow / challenge / block / unblock with a reason (and a ttl in seconds for the timed ones). */
+    public function securityAction(Request $request): BaseResponse
+    {
+        if ($refusal = self::refuse($request)) {
+            return $refusal;
+        }
+
+        $ttl = self::text($request, 'ttl');
+        $done = (new Responder())->manual(
+            self::text($request, 'target') ?? '',
+            self::text($request, 'action') ?? '',
+            self::text($request, 'reason') ?? '',
+            $ttl !== null && ctype_digit($ttl) ? (int) $ttl : null,
+            self::userId(),
+        );
+
+        return $done
+            ? self::answer($request, ['ok' => true], 200, 'security_done')
+            : self::answer($request, ['ok' => false, 'error' => 'invalid', 'message' => Lang::get('security_invalid')], 422, 'security_invalid');
+    }
+
     public function storeGoal(Request $request): BaseResponse
     {
         if ($refusal = self::refuse($request)) {
@@ -303,7 +357,8 @@ final class ManagerController
             'from' => self::text($request, 'from'),
             'to' => self::text($request, 'to'),
             'site' => self::text($request, 'site'),
-            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals', 'bots'], true) ? self::text($request, 'tab') : null,
+            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals', 'bots', 'security'], true) ? self::text($request, 'tab') : null,
+            'actor' => self::text($request, 'tab') === 'security' ? self::text($request, 'actor') : null,
             'notice' => $notice,
         ], static fn ($value) => $value !== null && $value !== '');
 
@@ -332,7 +387,7 @@ final class ManagerController
     private static function notice(Request $request): ?array
     {
         $notice = self::text($request, 'notice');
-        $known = ['annotation_added' => 'ok', 'annotation_deleted' => 'ok', 'annotation_invalid' => 'error', 'annotation_missing' => 'error', 'goal_added' => 'ok', 'goal_deleted' => 'ok', 'goal_invalid' => 'error', 'goal_missing' => 'error'];
+        $known = ['annotation_added' => 'ok', 'annotation_deleted' => 'ok', 'annotation_invalid' => 'error', 'annotation_missing' => 'error', 'goal_added' => 'ok', 'goal_deleted' => 'ok', 'goal_invalid' => 'error', 'goal_missing' => 'error', 'security_done' => 'ok', 'security_invalid' => 'error'];
 
         return $notice !== null && isset($known[$notice]) ? ['kind' => $known[$notice], 'text' => Lang::get($notice)] : null;
     }
@@ -353,7 +408,7 @@ final class ManagerController
     {
         $path = rtrim($request->getBaseUrl() . $request->getPathInfo(), '/');
 
-        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|bots\.json|doctor)$#', '', $path);
+        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|bots\.json|security\.json|security\.csv|security/action|doctor)$#', '', $path);
     }
 
     private static function may(string $permission): bool
