@@ -47,7 +47,7 @@ function aanalyticsFixture(): array
     aanalyticsHit(['ts' => '2026-12-07 23:59:59', 'doc_id' => 3, 'path' => '/blog', 'visitor' => $c, 'session' => "sC000001", 'engaged_ms' => 100]);
 
     // 2026-12-08: A reads two pages from search, B bounces, one DNT/GPC hit without a hash.
-    aanalyticsHit(['ts' => '2026-12-08 10:00:00', 'visitor' => $a, 'session' => "sA000001", 'channel' => 'search', 'ref_host' => 'google.com', 'engaged_ms' => 1000]);
+    aanalyticsHit(['ts' => '2026-12-08 10:00:00', 'visitor' => $a, 'session' => "sA000001", 'channel' => 'organic', 'ref_host' => 'google.com', 'engaged_ms' => 1000]);
     aanalyticsHit(['ts' => '2026-12-08 10:05:00', 'doc_id' => 2, 'path' => '/about', 'visitor' => $a, 'session' => "sA000001", 'channel' => 'internal', 'ref_host' => 'example.com', 'engaged_ms' => 2000]);
     aanalyticsHit(['ts' => '2026-12-08 11:00:00', 'visitor' => $b, 'session' => "sB000001", 'device' => 'mobile', 'browser' => 'Safari', 'os' => 'iOS', 'screen_class' => 'sm', 'country' => 'US', 'lang' => 'en', 'engaged_ms' => 500]);
     aanalyticsHit(['ts' => '2026-12-08 12:00:00', 'doc_id' => 2, 'path' => '/about', 'country' => 'FR', 'lang' => 'fr']);
@@ -124,7 +124,7 @@ it('reports pages, sources, devices, countries and events from the rollups', fun
         // A session belongs to the source of its first pageview: A's internal second page stays "search".
         ->and($query->sources('2026-12-08', '2026-12-08'))->toBe([
             ['channel' => 'direct', 'ref_host' => '', 'utm_source' => '', 'utm_medium' => '', 'utm_campaign' => '', 'views' => 2, 'visitors' => 1, 'sessions' => 1],
-            ['channel' => 'search', 'ref_host' => 'google.com', 'utm_source' => '', 'utm_medium' => '', 'utm_campaign' => '', 'views' => 2, 'visitors' => 1, 'sessions' => 1],
+            ['channel' => 'organic', 'ref_host' => 'google.com', 'utm_source' => '', 'utm_medium' => '', 'utm_campaign' => '', 'views' => 2, 'visitors' => 1, 'sessions' => 1],
         ])
         ->and($query->devices('2026-12-08', '2026-12-08', ['device']))->toBe([
             ['device' => 'desktop', 'views' => 3, 'visitors' => 1],

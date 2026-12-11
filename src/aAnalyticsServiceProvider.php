@@ -17,6 +17,7 @@ use Elcreator\aAnalytics\Contract\Events;
 use Elcreator\aAnalytics\Contract\Signals;
 use Elcreator\aAnalytics\Http\CollectController;
 use Elcreator\aAnalytics\Http\DashboardWidget;
+use Elcreator\aAnalytics\Http\DocumentPanel;
 use Elcreator\aAnalytics\Http\ScriptController;
 use Elcreator\aAnalytics\Queue\Jobs;
 use Elcreator\aAnalytics\Queue\STaskQueue;
@@ -74,6 +75,8 @@ class aAnalyticsServiceProvider extends ServiceProvider
         $this->registerManagerModule();
 
         $this->registerDashboardWidget();
+
+        $this->registerDocumentPanel();
 
         $this->registerCollector();
 
@@ -170,6 +173,18 @@ class aAnalyticsServiceProvider extends ServiceProvider
         }
 
         $this->app['events']->listen('evolution.OnManagerWelcomeHome', [DashboardWidget::class, 'handle']);
+    }
+
+    /** The "Analytics" tab of the document form: manager requests only, like the widget. */
+    protected function registerDocumentPanel(): void
+    {
+        $console = method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole();
+
+        if ($console || !$this->inBackend() || !$this->app->bound('events')) {
+            return;
+        }
+
+        $this->app['events']->listen('evolution.OnDocFormRender', [DocumentPanel::class, 'handle']);
     }
 
     /**

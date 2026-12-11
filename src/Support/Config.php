@@ -121,6 +121,26 @@ final class Config
         return trim((string) static::get('geoip.database', ''));
     }
 
+    /** Most pageviews a bounced session may have (at least 1). */
+    public static function bouncePageviews(): int
+    {
+        return max(1, min(100, (int) static::get('reports.bounce_pageviews', 1)));
+    }
+
+    /** Engaged time a bounced session stays under, in ms; 0 means pageviews alone decide. */
+    public static function bounceEngagedMs(): int
+    {
+        $seconds = static::get('reports.bounce_engaged_s', 10);
+
+        return is_numeric($seconds) ? max(0, (int) round(1000 * (float) $seconds)) : 10000;
+    }
+
+    /** Default TV name of the content report, empty when none. */
+    public static function reportTv(): string
+    {
+        return trim((string) static::get('reports.tv', ''));
+    }
+
     public static function rawRetentionDays(): int
     {
         return max(1, (int) static::get('retention.raw_days', 60));

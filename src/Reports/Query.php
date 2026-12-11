@@ -66,6 +66,102 @@ final class Query
         return $this->top('sources', $from, $to, ['views', 'visitors', 'sessions'], $limit, $by);
     }
 
+    /**
+     * Landing pages: pages ordered by sessions that started on them.
+     *
+     * @return list<array{doc_id: int, path: string, entries: int, bounces: int, views: int}>
+     */
+    public function entryPages(string $from, string $to, int $limit = 20): array
+    {
+        return $this->top('pages', $from, $to, ['entries', 'bounces', 'views'], $limit, [], static fn ($q) => $q->where('entries', '>', 0));
+    }
+
+    /** @return list<array{doc_id: int, path: string, exits: int, views: int}> pages ordered by sessions that ended on them */
+    public function exitPages(string $from, string $to, int $limit = 20): array
+    {
+        return $this->top('pages', $from, $to, ['exits', 'views'], $limit, [], static fn ($q) => $q->where('exits', '>', 0));
+    }
+
+    /**
+     * Sessions per channel by first touch (`sessions`) and last touch (`last_sessions`).
+     *
+     * @return list<array{channel: string, sessions: int, last_sessions: int, views: int, visitors: int}>
+     */
+    public function channels(string $from, string $to, int $limit = 20): array
+    {
+        return $this->top('sources', $from, $to, ['sessions', 'last_sessions', 'views', 'visitors'], $limit, ['channel']);
+    }
+
+    /**
+     * UTM-tagged traffic only (rows with a utm_source or utm_campaign).
+     *
+     * @return list<array{utm_source: string, utm_medium: string, utm_campaign: string, sessions: int, last_sessions: int, views: int}>
+     */
+    public function campaigns(string $from, string $to, int $limit = 20): array
+    {
+        return $this->top('sources', $from, $to, ['sessions', 'last_sessions', 'views'], $limit, ['utm_source', 'utm_medium', 'utm_campaign'], static fn ($q) => $q->where(static fn ($w) => $w->where('utm_source', '<>', '')->orWhere('utm_campaign', '<>', '')));
+    }
+
+    /**
+     * Every document's pageview metrics over the range (all paths of a document summed; doc 0,
+     * pages without a document, left out). Visitors are summed over paths and days.
+     *
+     * @param list<int>|null $docIds only these documents
+     * @return array<int, array{views: int, visitors: int, entries: int, exits: int, bounces: int, engaged_ms: int}>
+     */
+    public function documents(string $from, string $to, ?array $docIds = null): array
+    {
+        $metrics = ['views', 'visitors', 'entries', 'exits', 'bounces', 'engaged_ms'];
+        $rows = $this->range('pages', $from, $to)
+            ->selectRaw('doc_id, ' . implode(', ', array_map(static fn ($m) => "coalesce(sum({$m}), 0) as {$m}", $metrics)))
+            ->where('doc_id', '>', 0)
+            ->when($docIds !== null, static fn ($q) => $q->whereIn('doc_id', $docIds === [] ? [0] : $docIds))
+            ->groupBy('doc_id')
+            ->get();
+        $out = [];
+
+        foreach ($rows as $row) {
+            foreach ($metrics as $metric) {
+                $out[(int) $row->doc_id][$metric] = (int) $row->{$metric};
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * How far pageviews scrolled: share of pageviews per depth band (0-24, 25-49, 50-74, 75-99,
+     * 100 %), from the cumulative counters of the pages rollup.
+     *
+     * @return array{views: int, bands: array<string, int>}
+     */
+    public function scroll(string $from, string $to, ?int $docId = null): array
+    {
+        $row = $this->range('pages', $from, $to)
+            ->when($docId !== null, static fn ($q) => $q->where('doc_id', $docId))
+            ->selectRaw('coalesce(sum(views), 0) as views, coalesce(sum(scroll_25), 0) as s25, coalesce(sum(scroll_50), 0) as s50, coalesce(sum(scroll_75), 0) as s75, coalesce(sum(scroll_100), 0) as s100')
+            ->first();
+        return self::scrollBands($row);
+    }
+
+    /**
+     * @param object|null $row sums `views`, `s25`, `s50`, `s75`, `s100` of the pages rollup
+     * @return array{views: int, bands: array<string, int>}
+     */
+    public static function scrollBands(?object $row): array
+    {
+        $views = (int) ($row->views ?? 0);
+        $reached = [(int) ($row->s25 ?? 0), (int) ($row->s50 ?? 0), (int) ($row->s75 ?? 0), (int) ($row->s100 ?? 0)];
+
+        return ['views' => $views, 'bands' => [
+            '0' => max(0, $views - $reached[0]),
+            '25' => max(0, $reached[0] - $reached[1]),
+            '50' => max(0, $reached[1] - $reached[2]),
+            '75' => max(0, $reached[2] - $reached[3]),
+            '100' => $reached[3],
+        ]];
+    }
+
     /** @return list<string> the current site key first, then every other key that has rollups */
     public static function sites(): array
     {
@@ -137,14 +233,16 @@ final class Query
     /**
      * @param list<string> $metrics summed per group; the first one orders the result
      * @param list<string> $by group columns, a subset of the rollup's dimensions (all when empty)
+     * @param \Closure|null $where extra row filter on the rollup query
      */
-    private function top(string $name, string $from, string $to, array $metrics, int $limit, array $by = []): array
+    private function top(string $name, string $from, string $to, array $metrics, int $limit, array $by = [], ?\Closure $where = null): array
     {
         $dims = Day::DIMENSIONS[$name];
         $by = $by === [] ? $dims : array_values(array_intersect($dims, $by));
         $sums = implode(', ', array_map(static fn (string $m) => "coalesce(sum({$m}), 0) as {$m}", $metrics));
 
         $rows = $this->range($name, $from, $to)
+            ->when($where !== null, $where)
             ->selectRaw(implode(', ', $by) . ', ' . $sums)
             ->groupBy($by)
             ->orderByDesc($metrics[0])

@@ -10,8 +10,8 @@ use Illuminate\Http\Request;
 
 /**
  * What the collector adds to a beacon: country, a coarse UA class (device, browser, OS), a bot
- * flag and a traffic channel. Deliberately basic and cheap; the full UA parser, bot list and
- * verifier come with the `Classify` namespace.
+ * flag and a traffic channel ({@see Channel}). Deliberately basic and cheap; the full UA parser,
+ * bot list and verifier come with the `Classify` namespace.
  */
 final class Enricher
 {
@@ -22,12 +22,6 @@ final class Enricher
         'tool' => '/curl|wget|python-requests|python-urllib|httpclient|okhttp|go-http-client|java\/|libwww|axios|node-fetch|guzzle/i',
         'crawler' => '/bot\b|bot\/|crawl|spider|slurp|mediapartners|facebookexternalhit|bingpreview|feedfetcher|archiver/i',
     ];
-
-    private const SEARCH = ['google.', 'bing.com', 'yandex.', 'duckduckgo.com', 'baidu.com', 'yahoo.', 'ecosia.org', 'search.brave.com', 'seznam.cz', 'naver.com', 'qwant.com', 'startpage.com'];
-
-    private const SOCIAL = ['facebook.com', 'fb.com', 'instagram.com', 't.co', 'twitter.com', 'x.com', 'linkedin.com', 'lnkd.in', 'reddit.com', 'pinterest.', 'tiktok.com', 'youtube.com', 'vk.com', 't.me', 'telegram.org', 'threads.net', 'bsky.app', 'mastodon.'];
-
-    private const CLICK_IDS = ['gclid', 'fbclid', 'msclkid', 'yclid', 'dclid', 'ttclid'];
 
     private static mixed $geoip = null;
 
@@ -155,46 +149,12 @@ final class Enricher
     }
 
     /**
-     * A placeholder channel model: paid (click id or a paid utm_medium), email, internal, search,
-     * social, referral or direct. The full source model comes with the rollups.
-     *
      * @param array<string, string> $query the page's decoded query parameters
+     * @see Channel::classify()
      */
     public static function channel(string $refHost, string $ownHost, array $query): string
     {
-        $medium = strtolower((string) ($query['utm_medium'] ?? ''));
-
-        foreach (self::CLICK_IDS as $id) {
-            if (isset($query[$id])) {
-                return 'paid';
-            }
-        }
-
-        if (in_array($medium, ['cpc', 'ppc', 'paid', 'paidsearch', 'paid_social', 'display', 'cpm'], true)) {
-            return 'paid';
-        }
-
-        if (in_array($medium, ['email', 'e-mail', 'newsletter'], true)) {
-            return 'email';
-        }
-
-        if ($refHost === '') {
-            return isset($query['utm_source']) ? 'referral' : 'direct';
-        }
-
-        if ($ownHost !== '' && self::sameSite($refHost, $ownHost)) {
-            return 'internal';
-        }
-
-        if (self::matchesAny($refHost, self::SEARCH)) {
-            return 'search';
-        }
-
-        if (self::matchesAny($refHost, self::SOCIAL) || $medium === 'social') {
-            return 'social';
-        }
-
-        return 'referral';
+        return Channel::classify($refHost, $ownHost, $query);
     }
 
     /**
@@ -252,24 +212,6 @@ final class Enricher
         $b = preg_replace('/^www\./', '', strtolower($b));
 
         return $a === $b || str_ends_with($a, '.' . $b) || str_ends_with($b, '.' . $a);
-    }
-
-    /** @param list<string> $needles a trailing dot matches any TLD (`google.`) */
-    private static function matchesAny(string $host, array $needles): bool
-    {
-        $host = preg_replace('/^www\./', '', $host);
-
-        foreach ($needles as $needle) {
-            if (str_ends_with($needle, '.')) {
-                if (str_starts_with($host, $needle) || str_contains($host, '.' . $needle)) {
-                    return true;
-                }
-            } elseif ($host === $needle || str_ends_with($host, '.' . $needle)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static function geoip(string $ip): string

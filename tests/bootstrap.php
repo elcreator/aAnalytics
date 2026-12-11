@@ -73,6 +73,28 @@ final class AanalyticsTestCore
         return $context === 'mgr' ? self::$manager : false;
     }
 
+    /** @var array<int, string> what `makeUrl()` answers per document id */
+    public static array $urls = [];
+
+    public function makeUrl($id, $alias = '', $args = '', $scheme = '')
+    {
+        return self::$urls[(int) $id] ?? '';
+    }
+
+    /** Like the core's: a row of `site_content` (when the test created it), null for a missing document. */
+    public function getAliasListing($id): ?array
+    {
+        $schema = \Illuminate\Database\Capsule\Manager::schema();
+
+        if (!$schema->hasTable('site_content')) {
+            return null;
+        }
+
+        $row = \Illuminate\Database\Capsule\Manager::table('site_content')->where('id', (int) $id)->first();
+
+        return $row === null ? null : ['id' => (int) $row->id, 'alias' => (string) $row->alias, 'parent' => (int) $row->parent, 'isfolder' => (int) $row->isfolder, 'alias_visible' => 1];
+    }
+
     public function isFrontend(): bool
     {
         return true;

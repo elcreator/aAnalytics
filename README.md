@@ -60,6 +60,9 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | `collector.hosts` | `[]` | extra hosts whose pages may send beacons (the request's own host and `site_url` always may) |
 | `collector.require_origin` | `true` | refuse a beacon with neither `Origin` nor `Referer` |
 | `geoip.database` | `''` | without aCloudflare: path to a MaxMind GeoLite2/GeoIP2 Country database (needs `geoip2/geoip2`) |
+| `channels.*` | see the config file | lists the traffic channel rules use: `click_ids`, `paid_mediums`, `email_mediums`, `social_mediums`, `organic_mediums`, `referral_mediums`, and the host lists `search`, `social`, `email` and `internal` (other hosts of your own site). Each list can be overridden alone |
+| `reports.bounce_pageviews`, `reports.bounce_engaged_s` | `1`, `10` | a session is a bounce with at most this many pageviews and less engaged time than this (`0` seconds: pageviews alone decide) |
+| `reports.tv` | `''` | the TV the content report groups by first |
 | `retention.raw_days` | `60` | days raw hits, events and vitals are kept (rollups are kept indefinitely) |
 | `retention.security_days` | `14` | days security signals, which hold raw IPs, are kept |
 | `privacy.dnt`, `privacy.gpc` | `aggregate` | `aggregate` counts without a visitor hash, `drop` does not count, `ignore` treats the request like any other |
@@ -113,9 +116,14 @@ the raw hits of the last 30 minutes.
 
 **Modules → Analytics** (permission `aanalytics`) shows visitors, pageviews, sessions, average engaged time and bounce
 rate for a period (today, 7, 30 or 90 days, or any range up to a year) compared with the period before, a daily chart,
-top pages, sources, devices, browsers and countries, and the last 30 minutes. Annotations ("newsletter sent") mark days
+top pages, sources, channels (direct, organic, paid, social, email, referral, internal) by first and last touch, UTM
+campaigns, entry and exit pages, scroll depth, devices, browsers and countries, and the last 30 minutes. The **Content**
+tab groups pageviews by document, parent, template or TV value (for example all posters) and walks the document tree
+with totals per section; a renamed alias keeps its history, because hits store the document id. Annotations ("newsletter sent") mark days
 on the chart; adding and deleting them needs `aanalytics_manage`. The page is plain HTML and needs no JavaScript; on a
-manager with evo-ui it uses evo-ui's theme. The manager home gets an Analytics widget with today's numbers.
+manager with evo-ui it uses evo-ui's theme. The manager home gets an Analytics widget with today's numbers, and the
+document form an **Analytics** tab: views over 7, 30 and 90 days, engagement, scroll depth, sources, top events, web
+vitals and 404s at the document's former addresses.
 
 The **Doctor** tab (`aanalytics_manage`), and `php artisan aa:doctor` in a shell, check the installation: tables and
 partitions, the CMS scheduler heartbeat, the last rollup pass, today's salt, the queue, whether the collector and the

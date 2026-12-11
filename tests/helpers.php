@@ -54,6 +54,8 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
     AanalyticsTestCore::$permissions = [];
     AanalyticsTestCore::$deferred = [];
     AanalyticsTestCore::$manager = false;
+    AanalyticsTestCore::$urls = [];
+    Elcreator\aAnalytics\Support\Documents::reset();
     $evo = evo();
     $evo->documentIdentifier = 0;
     $evo->documentOutput = '';
@@ -234,4 +236,12 @@ function aanalyticsManagerRequest(string $method = 'GET', string $path = '/', ar
     }
 
     return $request;
+}
+
+/** One rollup row; `$dims` are the rollup's dimension values in order. */
+function aanalyticsDaily(string $name, string $day, array $values, array $dims = [], string $site = 'default'): void
+{
+    $columns = Elcreator\aAnalytics\Rollup\Day::DIMENSIONS[$name];
+    Capsule::table(Elcreator\aAnalytics\Rollup\Day::table($name))->insert(['day' => $day, 'site_key' => $site, 'dim_hash' => Elcreator\aAnalytics\Rollup\Day::dimHash(array_values($dims))]
+        + ($columns === [] ? [] : array_combine($columns, array_values($dims))) + $values);
 }

@@ -19,8 +19,8 @@ database/migrations/         000001 raw (aa_hits|events|vitals|signals), 000002 
                              salts, sessions_live, identities, rollup_state, beacons), 000003 aa_*_daily rollups
                              (incl. aa_totals_daily), 000004 permissions
 lang/en/global.php           the only locale; edited by hand
-views/                       page.blade.php (the manager page: server-rendered, no JS, evo-ui theme when present),
-                             denied.blade.php
+views/                       page.blade.php (the manager page: server-rendered, no JS, evo-ui theme when present;
+                             tabs overview, content, doctor), document.blade.php (document form tab), denied.blade.php
 resources/cloudflare-ips.php bundled Cloudflare edge ranges for the Ip fallback (refresh from cloudflare.com/ips-v4|v6)
 resources/js/e.js            the beacon, hand-written and served as-is (no build step); <= 1536 bytes gzip -9 (test)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + `aanalytics.signals`. boot(): migrations,
@@ -28,7 +28,7 @@ src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + 
                              Blade directive, Latte extension
 src/Capture/                 Beacon (the one tag renderer), Injector, Listeners (OnWebPagePrerender, OnWebPageInit,
                              OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
-src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag, channel stub),
+src/Collect/                 BeaconPayload (wire format), Enricher (country, UA class, bot flag), Channel (classifier),
                              OriginGuard, RateLimiter, Collector (payload -> Records), Record, Buffer, Writer, DbWriter
 src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
                              PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
@@ -36,22 +36,24 @@ src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), P
                              (afterResolving(Schedule) + description guard)
 src/Http/CollectController   POST collector_path (`/_e`), a bare route with no middleware
 src/Http/ScriptController    GET script_path (`/assets/e.js`), bare route; ETag, a year with the current `?v=`, else 1 h
-src/Http/routes.php          manager module routes: GET / (page), /overview.json, /doctor; POST /annotations,
+src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /doctor; POST /annotations,
                              /annotations/{id}/delete
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
-                             (OnManagerWelcomeHome)
+                             (OnManagerWelcomeHome); DocumentPanel (OnDocFormRender tab)
 src/Contract/                Signals (`aanalytics.signals`, contract v1), Edge (soft accessor of `acloudflare.edge`),
                              Events (aCloudflare.* and aAnalytics.Track listeners), DailyReports (aAnalytics.PageStats,
                              aAnalytics.NotFoundReport)
 src/Doctor/                  Doctor (read-only checks, shared by aa:doctor and the page), Probe (HTTP self-check, Guzzle)
 src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
 src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
-                             Annotations (aa_annotations, kind `note`)
+                             Annotations (aa_annotations, kind `note`), Content (by document/parent/template/TV, tree),
+                             DocumentStats (the document tab's data)
 src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
 src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
                              -> dirty days -> replace), RollupJob (`rollup`)
 src/Queue/                   Dispatcher, Queue, Job, Jobs (name => class), SystemQueue + SystemTaskHandler, STaskQueue + STaskWorker
-src/Support/                 Config, Lang, Permissions, Manager (evo-ui detection, escape(), moduleUrl()); privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
+src/Support/                 Config, Lang, Permissions, Manager (evo-ui detection, escape(), moduleUrl()), Documents
+                             (titles, parents, templates, TV values, tree; read-only); privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
                              (+ SessionStore, DbSessionStore), Privacy (DNT/GPC), Redactor
 tests/                       Pest, in-memory SQLite built by the package's real migrations
 ```
@@ -112,6 +114,28 @@ Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Ga
   (purged hourly); a session is credited to the source of its first pageview. Day totals live in
   `aa_totals_daily`: never sum `visitors` across dimension rows. Summing daily visitors over days is correct (the
   hash rotates daily).
+- **Channels** (`Collect\Channel::classify()`, at collection time, stored in `aa_hits.channel`): click id / paid
+  medium -> paid; email/social/organic/referral `utm_medium`; own host, `channels.internal`, `collector.hosts` ->
+  internal; webmail before search engines before social hosts; any other referrer -> referral; no referrer: a
+  `utm_source` by the same lists, else direct. Names: direct, organic, paid, social, email, referral, internal (not
+  `search`). Each `channels.<list>` falls back to `Channel::DEFAULTS` alone (the config merge is shallow); a test
+  keeps the config file equal to the defaults.
+- **Touches, exits, bounce, scroll** (in `Rollup\Day`): `aa_sources_daily.sessions` = first touch (first pageview of
+  the session), `last_sessions` = last touch (last pageview whose channel is not internal/direct, else the first);
+  pageviews are credited to the first touch. `aa_pages_daily.exits` = last pageview of a session; `scroll_25..100` are
+  cumulative "reached" counters (`Query::scrollBands()` turns them into bands). Bounce = at most
+  `reports.bounce_pageviews` pageviews and under `reports.bounce_engaged_s` engaged in total (0 = time ignored).
+- **Pinned shapes**: `Query::pages()`, `Signals::pageStats()` and the `aAnalytics.PageStats` payload keep their v1
+  keys; new metrics get new `Query` methods (`entryPages`, `exitPages`, `channels`, `campaigns`, `documents`,
+  `scroll`).
+- **Content reports** sum the pages rollup per `doc_id` and map it at read time (`Support\Documents`: `site_content`,
+  `site_templates`, `site_tmplvars` + `site_tmplvar_contentvalues`, all behind `Schema::hasTable`). Parents through
+  `evo()->getAliasListing()` (then `getParentIds()`, then `site_content`), cycle- and depth-guarded. Multi-value TVs
+  (`a||b`) count a document under each value; a missing value takes the TV default unless it is a `@` binding.
+- **Document tab** (`evolution.OnDocFormRender`, manager only): the core echoes it inside `<form name="mutate">`, so it
+  is a `tab-page` with no form and no named input; null for id 0, without `aanalytics` or on any error. Data over
+  every site key (doc ids are unique per install). Sources (per document) and 404s are raw, so at most raw_days;
+  "former paths" = paths the pages rollup recorded for the doc minus `makeUrl()`'s path (or the newest path).
 - **Pruning** cuts at whole days and never past the day of the last rollup pass (hits, events). Security rows
   (`aa_signals`, `aa_actor_evidence`) use `retention.security_days`; `aa_beacons` keeps 2 days. Partitions are
   dropped only where they exist; a batched DELETE by key always follows.
@@ -139,7 +163,7 @@ Planned directories (`Classify`, `Security`, `Goals`, `Integrations`, `Mcp`, `Ga
 - **Never log secrets.** Login hooks carry plaintext passwords, so their payloads are never stored. Query strings
   pass `Support\Redactor` (names matched by whole word: `access_token` yes, `postcode` no), and request bodies are
   never stored.
-- **Manager module**: one server-rendered Blade page, no JavaScript, so it works on 3.5 without evo-ui. Views get a
+- **Manager module**: one server-rendered Blade page (tabs overview, content, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
   `$t` closure (`Lang::get`), never `__()`, and the controller resolves `view` from the container (no `view()` /
   `response()` helpers). Reading needs `aanalytics`; annotations and the doctor need `aanalytics_manage`. POSTs check
   the permission first, then `Http\Csrf` (`$_SESSION['_token']`, `_token` field or `X-CSRF-TOKEN`), and answer 303
@@ -189,7 +213,9 @@ EVO_CORE_PATH_TEST=<core with dev deps> php <core>/vendor/pestphp/pest/bin/pest 
 document fields), `aanalyticsRunDeferred()` (runs
 what `AanalyticsTestCore::deferAfterResponse()` recorded), `aanalyticsMigrate('up'|'down')`, `aanalyticsCreateAclTables()`
 `aanalyticsCreateSystemTasksTable()`, `aanalyticsViews()` (a real Blade factory with the package views, no `evo::`)
-and `aanalyticsManagerRequest()`.
+`aanalyticsManagerRequest()` and `aanalyticsDaily()` (one rollup row).
+The stub core also answers `makeUrl()` from `AanalyticsTestCore::$urls` and `getAliasListing()` from a test-made
+`site_content` table.
 The stub core carries `documentIdentifier`, `documentOutput`, `documentObject`, `contentTypes` and
 `AanalyticsTestCore::$manager`; the container records `addSnippet()`. The Latte test loads Latte from a sibling
 `../aLatteX/vendor` and is skipped when that is absent.
