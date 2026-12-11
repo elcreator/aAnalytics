@@ -96,6 +96,9 @@ it('serves reports to viewers and raw rows and actors to managers only', functio
         ->and($export(['report' => 'actors'])->getStatusCode())->toBe(403);
 
     AanalyticsTestCore::$permissions = [Permissions::VIEW, Permissions::MANAGE];
+    expect($export(['report' => 'actors'])->getStatusCode())->toBe(403);
+
+    AanalyticsTestCore::$permissions = [Permissions::VIEW, Permissions::SECURITY, Permissions::MANAGE];
     $raw = $export(['raw' => 'hits', 'format' => 'jsonl', 'period' => '7d']);
     ob_start();
     $raw->sendContent();

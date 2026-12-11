@@ -17,6 +17,9 @@ manager with evo-ui it uses evo-ui's theme. The manager home gets an Analytics w
 document form an **Analytics** tab: views over 7, 30 and 90 days, engagement, scroll depth, sources, top events, web
 vitals and 404s at the document's former addresses.
 
+The **Security** tab, its JSON and the security line of the home widget need `aanalytics_security` as well; without
+it they are not shown.
+
 The **Doctor** tab (`aanalytics_manage`), and `php artisan aa:doctor` in a shell, check the installation: tables and
 partitions, the CMS scheduler heartbeat, the last rollup pass, today's salt, the queue, whether the collector and the
 script answer without a cookie and uncached (it asks the site over HTTP; `--no-http` skips that), whether your own
@@ -28,7 +31,7 @@ with 1 when a check fails.
 
 Every report tab has an **Export** line: pages, sources, channels, campaigns, devices, countries, events, goals,
 vitals, bots and the daily series as CSV or JSON lines for the chosen period. Managers (`aanalytics_manage`) also get
-the raw rows of the period's days (`hits`, `events`, `vitals`, streamed, at most `export.max_rows`) and the actors. In
+the raw rows of the period's days (`hits`, `events`, `vitals`, streamed, at most `export.max_rows`), and with `aanalytics_security` the actors. In
 a shell: `php artisan aa:export pages --period=30d --format=jsonl --out=pages.jsonl`, or
 `php artisan aa:export hits --raw --from=2026-12-01 --to=2026-12-07`. Security signals are never exported raw (they
 hold IP addresses). CSV cells that a spreadsheet would run as a formula start with `'`.
