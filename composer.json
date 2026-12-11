@@ -1,6 +1,6 @@
 {
   "name": "elcreator/aanalytics",
-  "description": "aAnalytics: self-hosted, cookieless, first-party analytics for Evolution CMS that stays in the site's own database, with an explainable application-level layer that recognises bots and attacks from the same data.",
+  "description": "aAnalytics helps Evolution CMS site owners measure their audience and spot bots and attacks without cookies or third-party services by counting first-party hits in the site's own database and scoring the same data into explainable security signals.",
   "type": "evolutioncms-plugin",
   "keywords": ["evo", "evocms", "evolution", "evolution-cms", "analytics", "privacy", "cookieless", "web-vitals", "bots", "security"],
   "license": "GPL-3.0-or-later",
