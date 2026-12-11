@@ -11,7 +11,8 @@ use Elcreator\aAnalytics\Support\Config;
  */
 final class Beacon
 {
-    private static ?string $version = null;
+    /** @var array<string, string> file => version */
+    private static array $versions = [];
 
     /**
      * Queues `aa()` calls until e.js has loaded, which replays them. The injector puts it before
@@ -20,9 +21,10 @@ final class Beacon
     public const STUB = '<script>window.aa=window.aa||function(){(window.aa.q=window.aa.q||[]).push(arguments)}</script>';
 
     /**
-     * `<script defer src=… data-e=… data-d=… data-dl=…>`. The doc id is printed, not `[*id*]`: the injector runs after the parser. With no id given,
+     * `<script defer src=… data-e=… data-d=… data-dl=… data-v=… data-vs=…>`. The doc id is printed, not `[*id*]`: the injector runs after the parser. With no id given,
      * the current document's. `data-dl` lists the download extensions, `data-na` turns the
-     * other automatic events off.
+     * other automatic events off. `data-v` is the vitals module that e.js loads when idle on a
+     * `data-vs` share of page loads (sampled in the browser: the HTML may come from a cache).
      */
     public static function tag(?int $docId = null): string
     {
@@ -47,6 +49,11 @@ final class Beacon
             $attributes['data-spa'] = '1';
         }
 
+        if (Config::vitalsEnabled() && Config::vitalsSample() > 0) {
+            $attributes['data-v'] = self::vitalsUrl() . '?v=' . self::version(self::vitalsFile());
+            $attributes['data-vs'] = rtrim(rtrim(number_format(Config::vitalsSample(), 4, '.', ''), '0'), '.');
+        }
+
         $html = '<script defer';
 
         foreach ($attributes as $name => $value) {
@@ -67,20 +74,47 @@ final class Beacon
         return self::basePath() . Config::collectorPath();
     }
 
+    public static function vitalsUrl(): string
+    {
+        return self::basePath() . Config::vitalsScriptPath();
+    }
+
     public static function file(): string
     {
         return dirname(__DIR__, 2) . '/resources/js/e.js';
     }
 
-    /** Changes with the file, for the `?v=` cache buster and the ETag. */
-    public static function version(): string
+    public static function vitalsFile(): string
     {
-        if (self::$version === null) {
-            $file = self::file();
-            self::$version = substr(hash('sha256', (string) @file_get_contents($file)), 0, 12);
+        return dirname(__DIR__, 2) . '/resources/js/v.js';
+    }
+
+    /** Changes with the file (e.js by default), for the `?v=` cache buster and the ETag. */
+    public static function version(?string $file = null): string
+    {
+        $file ??= self::file();
+
+        return self::$versions[$file] ??= substr(hash('sha256', (string) @file_get_contents($file)), 0, 12);
+    }
+
+    /**
+     * What the CMS serves for a script file: the source without indentation and whole-line `//`
+     * comments (line breaks stay, so automatic semicolons are untouched). The size budgets apply
+     * to this; a copy the web server serves directly is the readable source.
+     */
+    public static function source(string $file): string
+    {
+        $lines = [];
+
+        foreach (preg_split('/\R/', (string) @file_get_contents($file)) as $line) {
+            $line = trim($line);
+
+            if ($line !== '' && !str_starts_with($line, '//')) {
+                $lines[] = $line;
+            }
         }
 
-        return self::$version;
+        return implode("\n", $lines) . "\n";
     }
 
     /** Whether the page already carries the tag (any query string on the script URL). */

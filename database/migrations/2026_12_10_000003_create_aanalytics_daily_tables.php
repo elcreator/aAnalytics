@@ -83,7 +83,7 @@ return new class extends Migration {
             $table->decimal('value_sum', 18, 4)->default(0);
         }, ['goal']);
 
-        // p75 per metric / path / device.
+        // Exact p75 per metric / device / page; device `*` = all devices, path `*` (doc 0) = the whole site.
         $this->create('vitals', function (Blueprint $table) {
             $table->string('metric', 8)->default('');
             $table->string('device', 16)->default('');
@@ -94,6 +94,13 @@ return new class extends Migration {
             $table->unsignedInteger('good')->default(0);
             $table->unsignedInteger('needs_improvement')->default(0);
             $table->unsignedInteger('poor')->default(0);
+            // LCP rows of a page: its most frequent LCP resource, the largest transfer size and
+            // the median rendered / natural width seen for it.
+            $table->string('element', 16)->default('');
+            $table->string('resource', 200)->default('');
+            $table->unsignedInteger('bytes')->default(0);
+            $table->unsignedInteger('width')->default(0);
+            $table->unsignedInteger('natural_width')->default(0);
         }, ['metric']);
 
         // Every hit flagged as a bot (beacon, server and security rows), plus `no-js` visitors.

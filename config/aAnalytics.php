@@ -37,6 +37,16 @@ return [
         'stub' => true,
     ],
 
+    // Web vitals (LCP, INP, CLS, FCP, TTFB with LCP and INP attribution): e.js loads v.js when
+    // the page is idle, on a sample of page loads (0..1; 0 turns collection off).
+    'vitals' => [
+        'enable' => true,
+        'sample' => 0.25,
+        'script_path' => '/assets/v.js',
+        // Pages and LCP resources with fewer samples in the period are left out of the rankings.
+        'min_samples' => 5,
+    ],
+
     // Events: aa('event', name, {props}, value) from page scripts, plus automatic ones from e.js.
     'events' => [
         // Link clicks on these extensions become `download` events (also for files nginx serves

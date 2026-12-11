@@ -76,7 +76,7 @@ it('honours configured retention days', function () {
         ->and(Capsule::table('aa_signals')->count())->toBe(2);
 });
 
-it('never prunes hits and events that no rollup pass has seen, and keeps the rollups', function () {
+it('never prunes hits, events and vitals that no rollup pass has seen, and keeps the rollups', function () {
     aanalyticsAgedRows();
 
     $before = (new Pruner())->run();
@@ -84,7 +84,7 @@ it('never prunes hits and events that no rollup pass has seen, and keeps the rol
     expect($before['aa_hits']['cutoff'])->toBeNull()
         ->and(Capsule::table('aa_hits')->count())->toBe(3)
         ->and(Capsule::table('aa_events')->count())->toBe(3)
-        ->and(Capsule::table('aa_vitals')->count())->toBe(2);
+        ->and(Capsule::table('aa_vitals')->count())->toBe(3);
 
     // The last pass ran days ago: nothing from that day on goes.
     Carbon::setTestNow(Carbon::parse('2026-10-10 08:00:00'));
@@ -92,7 +92,8 @@ it('never prunes hits and events that no rollup pass has seen, and keeps the rol
     Carbon::setTestNow(Carbon::parse('2026-12-10 12:00:00'));
     (new Pruner())->run();
 
-    expect(Capsule::table('aa_hits')->count())->toBe(3);
+    expect(Capsule::table('aa_hits')->count())->toBe(3)
+        ->and(Capsule::table('aa_vitals')->count())->toBe(3);
 
     (new Runner())->run();
     $views = (new Query('default'))->totals('2026-10-11', '2026-12-10')['views'];

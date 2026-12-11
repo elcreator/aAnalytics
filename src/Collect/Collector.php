@@ -3,8 +3,10 @@
 namespace Elcreator\aAnalytics\Collect;
 
 use Carbon\Carbon;
+use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Privacy;
 use Elcreator\aAnalytics\Support\SiteKey;
+use Elcreator\aAnalytics\Support\WebVitals;
 use Illuminate\Http\Request;
 
 /**
@@ -43,6 +45,10 @@ final class Collector
         foreach ($payload->items as $item) {
             // Bots keep their hits (for the Bots report) but never reach events, goals, funnels or vitals.
             if ($context['is_bot'] && in_array($item['kind'], [BeaconPayload::EVENT, BeaconPayload::VITAL], true)) {
+                continue;
+            }
+
+            if ($item['kind'] === BeaconPayload::VITAL && !Config::vitalsEnabled()) {
                 continue;
             }
 
@@ -158,16 +164,19 @@ final class Collector
         return $props;
     }
 
+    /** The rating comes from the thresholds, not the client; attribution keeps only the known keys. */
     private static function vital(array $item, array $context): array
     {
+        $attribution = WebVitals::attribution($item['metric'], $item['attribution']);
+
         return [
             'doc_id' => $item['doc_id'],
             'path' => BeaconPayload::string(Enricher::page($item['url'])['path'], 1024),
             'metric' => $item['metric'],
             'value' => $item['value'],
-            'rating' => $item['rating'],
+            'rating' => WebVitals::rating($item['metric'], $item['value']),
             'device' => $context['device'],
-            'attribution' => $item['attribution'] !== null ? json_encode($item['attribution'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
+            'attribution' => $attribution !== null ? json_encode($attribution, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
         ];
     }
 

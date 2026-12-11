@@ -23,8 +23,10 @@ use Elcreator\aAnalytics\Support\Redactor;
  *         `l` language, `ch` client hints `{m: mobile bool, p: platform}`
  * - `en`: `pid` id of the pageview beacon, `e` visible milliseconds, `p` max scroll percent
  * - `ev`: `d`, `u`, `n` name (`[A-Za-z0-9_.:-]`, up to 64), `pr` flat props object, `v` numeric value
- * - `vi`: `d`, `u`, `m` metric (LCP|INP|CLS|FCP|TTFB), `v` value, `rt` rating
- *         (good|needs-improvement|poor), `at` flat attribution object
+ * - `vi`: `d`, `u`, `m` metric (LCP|INP|CLS|FCP|TTFB), `v` value (ms; CLS unitless), `rt` rating
+ *         (good|needs-improvement|poor; the collector rates by the thresholds instead), `at` flat
+ *         attribution object (kept keys: Support\WebVitals::attribution()). v.js sends its items
+ *         as one array, each with its own `id`, `dnt` and `gpc`
  *
  * An item that fails validation is dropped; the others are kept.
  */

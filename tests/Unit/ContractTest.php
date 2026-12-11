@@ -259,7 +259,7 @@ it('answers CollectBypass with the collector and script paths', function () {
 
     $answers = $this->events->dispatch(Events::COLLECT_BYPASS, [['paths' => []]]);
 
-    expect($answers)->toContain(['paths' => ['/_x', '/assets/e.js'], 'cookies' => [], 'query_params' => []]);
+    expect($answers)->toContain(['paths' => ['/_x', '/assets/e.js', '/assets/v.js'], 'cookies' => [], 'query_params' => []]);
 });
 
 it('stores a Cloudflare purge as an annotation, whatever the payload shape', function () {

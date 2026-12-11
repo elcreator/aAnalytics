@@ -158,6 +158,11 @@ final class Chart
             return rtrim(rtrim(number_format($value / 1000, 1, '.', ''), '0'), '.') . 'k';
         }
 
+        // Small fractional axes (CLS, a half step of 1) keep two decimals.
+        if ($value < 100 && $value != floor($value)) {
+            return rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+        }
+
         return (string) (int) round($value);
     }
 

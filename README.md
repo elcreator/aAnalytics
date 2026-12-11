@@ -3,8 +3,8 @@
 Self-hosted, first-party analytics for **Evolution CMS 3.5+** that stays in the site's own database, plus an
 application-level layer that uses the same data to recognise bots and attacks.
 
-> **Status: early.** Collection, rollups, the manager overview and the doctor work. Goals, Web Vitals and the security
-> layer are not there yet.
+> **Status: early.** Collection, rollups, the manager pages (overview, content, goals, vitals, bots, security) and the
+> doctor work; none of it has run on a production site yet.
 
 ## Goals
 
@@ -53,6 +53,9 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | `beacon.inject` | `true` | add the beacon tag before `</body>` of every HTML page |
 | `beacon.skip_managers` | `true` | do not count signed-in managers |
 | `beacon.spa` | `false` | count history API navigations as pageviews (single-page apps) |
+| `vitals.enable`, `vitals.sample` | `true`, `0.25` | collect web vitals, and the share of page loads that do (decided in the browser) |
+| `vitals.script_path` | `/assets/v.js` | URL of the vitals module (same web-server caveat as `script_path`) |
+| `vitals.min_samples` | `5` | pages and images with fewer samples in the period are left out of the vitals rankings |
 | `server_hits.enable`, `server_hits.sample` | `true`, `1.0` | record a server-side hit per page request (no-JS clients, bots), and the share recorded on busy sites |
 | `not_found` | `true` | record real 404s (checked at the end of the request, so redirects by other packages are not counted) |
 | `collector.max_bytes`, `collector.max_items` | `8192`, `20` | largest beacon body accepted, and the most items in one beacon |
@@ -99,6 +102,11 @@ off, or on pages the CMS events do not reach, place it yourself:
 - PHP: `echo \Elcreator\aAnalytics\Capture\Beacon::tag();`
 
 The page keeps a single tag either way. Click ids such as `gclid` are sent as present or absent, never with their value.
+
+On a quarter of page loads (`vitals.sample`), once the browser is idle, e.js loads `v.js` (about 1 KB gzipped). It
+measures LCP, INP, CLS, FCP and TTFB and sends them when the page is hidden or left, with the LCP element (kind,
+resource URL without its query string, transfer size, rendered and natural width) and the CSS selector of the slowest
+interaction. Ratings come from the published thresholds on the server.
 
 ## Events, goals and funnels
 
@@ -196,7 +204,11 @@ most scraped pages, and with aCloudflare the edge pageviews against measured hum
 **Modules → Analytics** (permission `aanalytics`) shows visitors, pageviews, sessions, average engaged time and bounce
 rate for a period (today, 7, 30 or 90 days, or any range up to a year) compared with the period before, a daily chart,
 top pages, sources, channels (direct, organic, paid, social, email, referral, internal) by first and last touch, UTM
-campaigns, entry and exit pages, scroll depth, devices, browsers and countries, and the last 30 minutes. The **Goals** tab lists goals with conversions, visitors, rate and value, and the configured funnels. The **Bots** tab is described above. The **Content**
+campaigns, entry and exit pages, scroll depth, devices, browsers and countries, and the last 30 minutes. The **Goals** tab lists goals with conversions, visitors, rate and value, and the configured funnels. The **Vitals**
+tab shows the 75th percentile of each web vital, by document, template and device, a daily trend (with purge
+annotations from aCloudflare), the worst pages with their LCP resource ("2.4 MB PNG shown at 300 px") and "Images
+slowing pages" with a fix per installed package: resize with aCloudflare's `cfImage` or optimise in aIMage. Figures
+pooled over a period read the raw samples, so they reach back `retention.raw_days`; the trend is kept indefinitely. The **Bots** tab is described above. The **Content**
 tab groups pageviews by document, parent, template or TV value (for example all posters) and walks the document tree
 with totals per section; a renamed alias keeps its history, because hits store the document id. Annotations ("newsletter sent") mark days
 on the chart; adding and deleting them needs `aanalytics_manage`. The page is plain HTML and needs no JavaScript; on a

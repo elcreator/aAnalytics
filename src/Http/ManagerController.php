@@ -13,6 +13,7 @@ use Elcreator\aAnalytics\Reports\Overview;
 use Elcreator\aAnalytics\Reports\Period;
 use Elcreator\aAnalytics\Reports\Query;
 use Elcreator\aAnalytics\Reports\Security;
+use Elcreator\aAnalytics\Reports\Vitals;
 use Elcreator\aAnalytics\Security\Responder;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Documents;
@@ -29,7 +30,7 @@ use Symfony\Component\HttpFoundation\Response as BaseResponse;
 /**
  * The manager module. One server-rendered page (works without evo-ui and without JavaScript);
  * state changes are plain POST forms with the CSRF token, answered by a 303 back to the page.
- * Reading (overview, content, goals, bots, security) needs `aanalytics`; annotations, goals, security actions,
+ * Reading (overview, content, goals, vitals, bots, security) needs `aanalytics`; annotations, goals, security actions,
  * the security export and the doctor need `aanalytics_manage`.
  *
  * Never `response()` or `view()`: the CMS helpers need a booted container.
@@ -50,6 +51,7 @@ final class ManagerController
             $manage && $wanted === 'doctor' => 'doctor',
             $wanted === 'content' => 'content',
             $wanted === 'goals' => 'goals',
+            $wanted === 'vitals' => 'vitals',
             $wanted === 'bots' => 'bots',
             $wanted === 'security' => 'security',
             default => 'overview',
@@ -58,6 +60,7 @@ final class ManagerController
         $content = null;
         $goals = null;
         $bots = null;
+        $vitals = null;
         $security = null;
         $sites = [];
         $notice = self::notice($request);
@@ -71,6 +74,7 @@ final class ManagerController
                 $content = $tab === 'content' ? self::contentData($request, $query, $period) : null;
                 $goals = $tab === 'goals' ? self::goalsData($query, $period) : null;
                 $bots = $tab === 'bots' ? BotTraffic::build($query, $period, $request->getHost()) : null;
+                $vitals = $tab === 'vitals' ? self::vitalsData($request, $query, $period) : null;
                 $security = $tab === 'security' ? Security::build(self::text($request, 'filter'), self::text($request, 'actor')) : null;
             } catch (\Throwable) {
                 // Missing tables (migrations not run): the doctor says why; a viewer gets a short note.
@@ -87,6 +91,14 @@ final class ManagerController
             'c' => $content,
             'g' => $goals,
             'b' => $bots,
+            'v' => $vitals,
+            'vitalsChart' => $vitals === null ? '' : Chart::lines(
+                $vitals['trend']['days'],
+                ['aa-views' => array_map(static fn ($p75) => $p75 ?? 0, $vitals['trend']['p75'])],
+                $overview['marks'],
+                ['aa-views' => Lang::get('vitals_trend_legend', ['metric' => $vitals['metric']])],
+                Lang::get('vitals_trend'),
+            ),
             's' => $security,
             'securityActions' => Responder::ACTIONS,
             'securityFilters' => Security::FILTERS,
@@ -189,6 +201,27 @@ final class ManagerController
         }
 
         return ['sessions' => $sessions, 'goals' => $rows, 'funnels' => $funnels];
+    }
+
+    /**
+     * The Vitals tab as JSON: `metric` (LCP, INP, CLS, FCP, TTFB), `device` (desktop, mobile,
+     * tablet; empty = all), `group` (document, template, device).
+     */
+    public function vitals(Request $request): JsonResponse
+    {
+        if (!self::may(Permissions::VIEW)) {
+            return self::fail('forbidden', 403);
+        }
+
+        $query = self::query($request);
+        $period = self::period($request);
+
+        return new JsonResponse(['ok' => true, 'site' => $query->siteKey(), 'period' => ['from' => $period->from, 'to' => $period->to]] + self::vitalsData($request, $query, $period));
+    }
+
+    private static function vitalsData(Request $request, Query $query, Period $period): array
+    {
+        return Vitals::build($query, $period, self::text($request, 'metric'), self::text($request, 'device'), self::text($request, 'group'));
     }
 
     /** The Bots tab as JSON: by class, by bot, AI crawlers, most scraped pages, edge vs humans. */
@@ -357,7 +390,7 @@ final class ManagerController
             'from' => self::text($request, 'from'),
             'to' => self::text($request, 'to'),
             'site' => self::text($request, 'site'),
-            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals', 'bots', 'security'], true) ? self::text($request, 'tab') : null,
+            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals', 'vitals', 'bots', 'security'], true) ? self::text($request, 'tab') : null,
             'actor' => self::text($request, 'tab') === 'security' ? self::text($request, 'actor') : null,
             'notice' => $notice,
         ], static fn ($value) => $value !== null && $value !== '');
@@ -408,7 +441,7 @@ final class ManagerController
     {
         $path = rtrim($request->getBaseUrl() . $request->getPathInfo(), '/');
 
-        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|bots\.json|security\.json|security\.csv|security/action|doctor)$#', '', $path);
+        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|vitals\.json|bots\.json|security\.json|security\.csv|security/action|doctor)$#', '', $path);
     }
 
     private static function may(string $permission): bool
