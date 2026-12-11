@@ -132,7 +132,7 @@ it('gives demo pages whose template prints no </body> the demo HTML template, so
     $template = Capsule::table('site_templates')->where('templatealias', 'aanalytics-demo')->first();
 
     expect(Capsule::table('site_templates')->count())->toBe(3)
-        ->and($template->content)->toContain('</body>')->toContain('[~2~]')->toContain('[*content*]')
+        ->and($template->content)->toContain('</body>')->toContain('[~2~]')->toContain('[*content*]')->toContain('data-aa-form="newsletter"')->toContain('mailto:')
         ->and(Capsule::table('site_content')->whereIn('id', [1, 2])->pluck('template')->unique()->values()->all())->toBe([(int) $template->id])
         ->and(Capsule::table('site_content')->where('id', 3)->value('template'))->toBe(8)
         ->and(Capsule::table('aa_hits')->where('doc_id', 2)->exists())->toBeTrue();

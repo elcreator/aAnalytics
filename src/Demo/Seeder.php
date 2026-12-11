@@ -275,7 +275,7 @@ final class Seeder
                 array_filter($this->pages, static fn (array $p) => $p['link'] > 0 && self::PAGES[$p['index']][2] === '' && $p['alias'] !== 'blog'),
             ));
             $content = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>[*pagetitle*]</title>\n</head>\n<body>\n<nav>" . $links
-                        . "</nav>\n<main>\n<h1>[*pagetitle*]</h1>\n[*content*]\n</main>\n<footer><a href=\"/assets/files/aanalytics-guide.pdf\">Guide (PDF)</a> <a href=\"https://github.com/evolution-cms/evolution\">Evolution CMS on GitHub</a></footer>\n</body>\n</html>\n";
+                        . "</nav>\n<main>\n<h1>[*pagetitle*]</h1>\n[*content*]\n<form data-aa-form=\"newsletter\" onsubmit=\"return false\"><input type=\"email\" placeholder=\"Your email\" aria-label=\"Email\"> <button type=\"submit\">Subscribe</button></form>\n</main>\n<footer><a href=\"/assets/files/aanalytics-guide.pdf\">Guide (PDF)</a> <a href=\"https://github.com/evolution-cms/evolution\">Evolution CMS on GitHub</a> <a href=\"mailto:hello@example.com\">Email us</a></footer>\n</body>\n</html>\n";
             $template = DB::table('site_templates')->where('templatealias', 'aanalytics-demo')->first(['id', 'content']);
             $id = $template !== null ? (int) $template->id : null;
             $changed = $template === null || (string) $template->content !== $content;
