@@ -223,4 +223,24 @@ return [
         // auto: sTask when installed, else the CMS task queue; system / stask force one.
         'driver' => 'auto',
     ],
+
+    // eMCP tools (only when evolution-cms/emcp is installed): the eMCP server they join.
+    'mcp' => [
+        'enable' => true,
+        'server' => 'content',
+    ],
+
+    // sApi endpoints (only when seiger/sapi is installed): the JWT scope each group needs.
+    'api' => [
+        'scopes' => [
+            'read' => 'analytics:read',
+            'security' => 'security:read',
+            'ingest' => 'analytics:ingest',
+        ],
+    ],
+
+    // CSV / JSONL exports: most rows in one raw-range export.
+    'export' => [
+        'max_rows' => 1000000,
+    ],
 ];

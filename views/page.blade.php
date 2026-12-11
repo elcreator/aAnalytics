@@ -264,6 +264,22 @@
         </span>
         <span class="aa-muted">{{ $t('compared_with', ['from' => $o['previous']['from'], 'to' => $o['previous']['to']]) }}</span>
     </form>
+    <details class="aa-muted" style="margin:.25rem 0 .75rem">
+        <summary>{{ $t('export_title') }}</summary>
+        <p class="aa-row" style="flex-wrap:wrap;gap:.25rem .75rem">
+            @foreach(array_diff(\Elcreator\aAnalytics\Export\Exporter::REPORTS, \Elcreator\aAnalytics\Export\Exporter::MANAGE_REPORTS) as $report)
+                <span>{{ $report }}: <a href="{{ $baseUrl }}/export?{{ http_build_query(['report' => $report, 'format' => 'csv'] + $keep) }}">CSV</a> · <a href="{{ $baseUrl }}/export?{{ http_build_query(['report' => $report, 'format' => 'jsonl'] + $keep) }}">JSONL</a></span>
+            @endforeach
+        </p>
+        @if($canManage)
+            <p class="aa-row" style="flex-wrap:wrap;gap:.25rem .75rem">
+                {{ $t('export_raw') }}
+                @foreach(\Elcreator\aAnalytics\Export\Exporter::RAW as $table)
+                    <span>{{ $table }}: <a href="{{ $baseUrl }}/export?{{ http_build_query(['raw' => $table, 'format' => 'csv'] + $keep) }}">CSV</a> · <a href="{{ $baseUrl }}/export?{{ http_build_query(['raw' => $table, 'format' => 'jsonl'] + $keep) }}">JSONL</a></span>
+                @endforeach
+            </p>
+        @endif
+    </details>
 
 @if($v !== null)
     @php

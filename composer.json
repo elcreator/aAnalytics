@@ -14,7 +14,8 @@
   "suggest": {
     "geoip2/geoip2": "Country lookup from a local MaxMind GeoLite2/GeoIP2 database",
     "seiger/stask": "Alternative queue manager: aAnalytics runs its background jobs as an sTask worker when it is installed",
-    "evolution-cms/emcp": "eMCP: exposes analytics and security reports to AI agents as MCP tools"
+    "evolution-cms/emcp": "eMCP: exposes analytics and security reports to AI agents as MCP tools",
+    "seiger/sapi": "sApi: JWT-protected REST endpoints for stats, vitals, security actors and headless ingest"
   },
   "autoload": {
     "psr-4": {
@@ -28,6 +29,12 @@
     "laravel": {
       "providers": [
         "Elcreator\\aAnalytics\\aAnalyticsServiceProvider"
+      ]
+    },
+    "sapi": {
+      "route_providers": [
+        { "class": "Elcreator\\aAnalytics\\Api\\AnalyticsRoutes", "endpoint": "analytics", "version": "" },
+        { "class": "Elcreator\\aAnalytics\\Api\\SecurityRoutes", "endpoint": "security", "version": "" }
       ]
     }
   },

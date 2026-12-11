@@ -95,6 +95,14 @@ final class Security
         return $value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $value : $value;
     }
 
+    /** Actor rows (score order) for exports: up to `$limit`, without the internal key. @return list<array<string, mixed>> */
+    public static function rows(string $filter = 'all', int $limit = self::EXPORT): array
+    {
+        Policy::reset();
+
+        return array_map(static fn ($actor) => array_diff_key(self::row($actor), ['key' => true]), self::actors(in_array($filter, self::FILTERS, true) ? $filter : 'all', $limit)->all());
+    }
+
     private static function actors(string $filter, int $limit): \Illuminate\Support\Collection
     {
         $query = DB::table('aa_actors')->orderByDesc('score')->orderByDesc('last_seen')->limit($limit);

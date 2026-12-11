@@ -25,7 +25,8 @@ application-level layer that uses the same data to recognise bots and attacks.
 Optional:
 - `geoip2/geoip2` for the visitor's country from a local MaxMind database
 - `seiger/stask` to run background jobs as an sTask worker. Without it the CMS task queue is used.
-- eMCP to give AI agents read access to reports
+- `evolution-cms/emcp` to give AI agents the reports and the security layer as MCP tools
+- `seiger/sapi` for JWT-protected REST endpoints (stats, vitals, actors, headless ingest)
 
 ## Installation
 
@@ -222,6 +223,36 @@ script answer without a cookie and uncached (it asks the site over HTTP; `--no-h
 request is seen with its real IP rather than a Cloudflare or proxy address (page only), `EVO_SITE_URL` in the CLI, and
 whether the core's `track_visitors` or `OnLogPageHit` plugins are still on (aAnalytics uses neither). `aa:doctor` exits
 with 1 when a check fails.
+
+## Exports
+
+Every report tab has an **Export** line: pages, sources, channels, campaigns, devices, countries, events, goals,
+vitals, bots and the daily series as CSV or JSON lines for the chosen period. Managers (`aanalytics_manage`) also get
+the raw rows of the period's days (`hits`, `events`, `vitals`, streamed, at most `export.max_rows`) and the actors. In
+a shell: `php artisan aa:export pages --period=30d --format=jsonl --out=pages.jsonl`, or
+`php artisan aa:export hits --raw --from=2026-12-01 --to=2026-12-07`. Security signals are never exported raw (they
+hold IP addresses). CSV cells that a spreadsheet would run as a formula start with `'`.
+
+## AI agents and the REST API
+
+With eMCP installed, agents get `analytics.overview`, `analytics.pages`, `analytics.sources`, `analytics.events`,
+`analytics.goals`, `analytics.vitals`, `analytics.bots` (permission `aanalytics`), `security.threats`,
+`security.actor` (`aanalytics_security`, raw IPs) and `security.action` (`aanalytics_manage`, an eMCP write tool; a
+block in `auto` mode also needs eMCP's destructive permission). The agent skill is `skills/aanalytics/SKILL.md`.
+`mcp.enable` turns the tools off, `mcp.server` picks the eMCP server (default `content`).
+
+With sApi installed, its route discovery finds these endpoints (under sApi's base path, JWT required):
+
+| Endpoint | Scope (`api.scopes.*`) | |
+|---|---|---|
+| `GET analytics/v1/stats` | `analytics:read` | the overview; `period` or `from`/`to`, `site` |
+| `GET analytics/v1/vitals` | `analytics:read` | `metric`, `device`, `group` as on the Vitals tab |
+| `GET security/v1/actors` | `security:read` | top actors (`filter`, `limit`), or one with `target` |
+| `POST analytics/v1/ingest` | `analytics:ingest` | a beacon body forwarded by a headless front-end's server |
+
+Answers are `{"data": ...}`, errors RFC 9457 problem details. For ingest, the front-end's server forwards the
+browser's beacon body unchanged and names the visitor with `X-AA-Client-IP`, `X-AA-Client-UA`, `X-AA-Client-Lang`
+and `X-AA-Host`; without a client IP the hit is counted without a visitor hash.
 
 ## For other packages
 

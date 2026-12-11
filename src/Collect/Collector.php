@@ -15,8 +15,11 @@ use Illuminate\Http\Request;
  */
 final class Collector
 {
-    /** @return int records buffered (0 when privacy says drop) */
-    public static function accept(Request $request, BeaconPayload $payload, ?string $ip): int
+    /**
+     * @param bool $forwarded relayed by a front-end's server (sApi ingest): no edge country
+     * @return int records buffered (0 when privacy says drop)
+     */
+    public static function accept(Request $request, BeaconPayload $payload, ?string $ip, bool $forwarded = false): int
     {
         $privacy = Privacy::fromRequest($request, ['dnt' => $payload->dnt, 'gpc' => $payload->gpc]);
 
@@ -35,7 +38,7 @@ final class Collector
             }
         }
 
-        $context = Enricher::context($request, $ip, $hints + ['headless' => $payload->headless]);
+        $context = Enricher::context($request, $ip, $hints + ['headless' => $payload->headless], $forwarded);
         $siteKey = SiteKey::current();
         $ts = Carbon::now()->format('Y-m-d H:i:s');
         $ownHost = strtolower($request->getHost());

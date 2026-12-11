@@ -44,7 +44,7 @@ it('maps its namespace and announces the provider for package discovery', functi
 it('keeps optional integrations in suggest only', function () {
     $manifest = aanalyticsManifest();
 
-    expect(array_keys($manifest['suggest']))->toContain('geoip2/geoip2', 'seiger/stask', 'evolution-cms/emcp');
+    expect(array_keys($manifest['suggest']))->toContain('geoip2/geoip2', 'seiger/stask', 'evolution-cms/emcp', 'seiger/sapi');
 
     foreach (array_keys($manifest['suggest']) as $package) {
         expect($manifest['require'])->not->toHaveKey($package);

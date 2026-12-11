@@ -29,7 +29,7 @@ resources/js/e.js            the beacon, hand-written, no build step; served by 
 resources/js/v.js            the vitals module (LCP, INP, CLS, FCP, TTFB + attribution) e.js loads when idle on a
                              `data-vs` share of loads; <= 1250 bytes gzip -9 as served (test)
 src/aAnalyticsServiceProvider register(): config + task type `aanalytics.job` + `aanalytics.signals`. boot(): migrations,
-                             lang, views, contract + conversion listeners (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
+                             lang, views, contract + conversion listeners, eMCP tools (every context), module, dashboard widget (manager only), collector route, then capture (front end only): script route, listeners, snippet,
                              Blade directive, Latte extension
 src/Capture/                 Beacon (the one tag renderer), Injector, Listeners (OnWebPagePrerender, OnWebPageInit,
                              OnPageNotFound), ServerCapture (server hits and 404s), LatteExtension (file-guarded)
@@ -40,7 +40,7 @@ src/Classify/                Bots (UA list -> class/name, headless hint bits), B
                              `bot_claim` signal), Verification (aa:verify-bots: rDNS + forward, aa_bot_checks cache,
                              back-fill, `bot_impersonation`), Resolver (+ DnsResolver, binding `aanalytics.resolver`),
                              VerifyJob (`verify-bots`)
-src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune),
+src/Console/                 SaltCommand (aa:salt), RollupCommand (aa:rollup), PruneCommand (aa:prune), ExportCommand (aa:export),
                              PartitionsCommand (aa:partitions), EraseCommand (aa:erase), DoctorCommand (aa:doctor),
                              ReportCommand (aa:report), VerifyBotsCommand (aa:verify-bots), ScoreCommand (aa:score, then
                              the responders), DigestCommand (aa:digest, 07:15), Schedules
@@ -49,7 +49,7 @@ src/Http/CollectController   POST collector_path (`/_e`), a bare route with no m
 src/Http/ScriptController    GET script_path (`/assets/e.js`) and vitals.script_path (`/assets/v.js`), bare routes; ETag
                              per file, a year with the current `?v=`, else 1 h
 src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /vitals.json, /bots.json,
-                             /security.json, /security.csv, /doctor; POST /annotations, /annotations/{id}/delete, /goals,
+                             /security.json, /security.csv, /export, /doctor; POST /annotations, /annotations/{id}/delete, /goals,
                              /goals/{id}/delete, /security/action
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
                              (OnManagerWelcomeHome); DocumentPanel (OnDocFormRender tab)
@@ -62,7 +62,7 @@ src/Integrations/            Conversions (sCommerce.*, aSocial OnSocialAuth*, af
                              message mapper `aanalytics/conversions.v1`; not registered with aFina yet)
 src/Doctor/                  Doctor (read-only checks, shared by aa:doctor and the page), Probe (HTTP self-check, Guzzle)
 src/Reports/Query            read side: ranges from the rollups, live() = raw hits of the last minutes
-src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), Chart (plain SVG),
+src/Reports/                 Period (validated day ranges + previous), Overview (page/JSON data), GoalReport (Goals tab data), Chart (plain SVG),
                              Annotations (aa_annotations, kind `note`), Content (by document/parent/template/TV, tree),
                              DocumentStats (the document tab's data), BotTraffic (the Bots tab, edgeStats()), Security
                              (the Security tab: feed, actors, timeline, CSV), Vitals (the Vitals tab: raw-pooled p75,
@@ -83,10 +83,17 @@ src/Support/                 Config, Lang, Permissions, Manager (evo-ui detectio
                              (titles, parents, templates, TV values, tree; read-only); privacy core: Ip, Salt, VisitorHash, SiteKey, Sessions
                              (+ SessionStore, DbSessionStore), Privacy (DNT/GPC), Redactor; WebVitals (thresholds,
                              nearest-rank p75, attribution whitelist)
-tests/                       Pest, in-memory SQLite built by the package's real migrations
+src/Api/                     Operations (every eMCP tool / sApi read as plain functions: args, permission, destructive
+                             gate), ApiException, Controller (sApi handlers: stats, vitals, actors, ingest),
+                             AnalyticsRoutes + SecurityRoutes (sApi RouteProviderInterface; composer extra.sapi)
+src/Mcp/                     Registration (soft eMCP detection + register, seams), ToolProvider, AnalyticsTool (base:
+                             RequiresPermission + handle), Tools/ (10 thin tools: #[Name] + schema)
+src/Export/Exporter          CSV / JSONL of a report or raw rows (hits, events, vitals), formula-safe CSV
+skills/aanalytics/SKILL.md   the agent skill (format of the sibling packages' skills)
+tests/                       Pest, in-memory SQLite built by the package's real migrations; stubs/ (TwoFactor, Mcp, SApi)
 ```
 
-Planned directories (`Mcp`, `Gateway`) are created by the card that first puts code in them. Do not add empty namespaces.
+Planned directory `Gateway` is created by the card that first puts code in it. Do not add empty namespaces.
 
 ## Facts and traps
 
@@ -314,7 +321,7 @@ Planned directories (`Mcp`, `Gateway`) are created by the card that first puts c
   never stored.
 - **Manager module**: one server-rendered Blade page (tabs overview, content, goals, bots, security, doctor), no JavaScript, so it works on 3.5 without evo-ui. Views get a
   `$t` closure (`Lang::get`), never `__()`, and the controller resolves `view` from the container (no `view()` /
-  `response()` helpers). Reading needs `aanalytics`; annotations, goals, security actions, the security CSV (raw IPs) and the doctor need
+  `response()` helpers). Reading needs `aanalytics`; annotations, goals, security actions, the security CSV (raw IPs), raw exports and the doctor need
   `aanalytics_manage`.
   `ManagerController::base()` strips a fixed list of route suffixes: add every new route to it; `answer()` keeps `tab`
   (content, goals, bots, security; plus `actor` on security) and `notice()` is a whitelist. POSTs check
@@ -350,6 +357,25 @@ Planned directories (`Mcp`, `Gateway`) are created by the card that first puts c
   `report:daily` in `aa_rollup_state`), after a rollup pass.
 - **`app()` is `evo()`** in the CMS helpers (and the test stub has no `runningInConsole()`): ask
   `Container::getInstance()` or the provider's `$this->app` for container-only methods.
+- **eMCP** (`Mcp\Registration::register()` in `boot()`, every context, after the contract events): only when the
+  registry, the `ToolProvider` / `RequiresPermission` / `WritesSite` interfaces and `Laravel\Mcp\Server\Tool` all
+  exist, and `mcp.enable`; any error = no tools. `Mcp\*` classes are never autoloaded otherwise. Tools are thin: the
+  logic, the permission re-check and argument validation live in `Api\Operations` (tested without eMCP). Each tool
+  has both `#[Name]` and `TOOL` (a test keeps them equal). Permissions: analytics.* `aanalytics`, security.threats /
+  actor `aanalytics_security`, security.action `aanalytics_manage`. `security.action` is `WritesSite` only; a block
+  in `auto` mode asks `CallPermissions::destructiveAllowed()` (string name, seam `Operations::$callGate`) and is
+  refused without it, never downgraded. The user id is `getLoginUserID('mgr')` (eMCP impersonation), never an
+  argument. An `ApiException` becomes `ValidationException` (field errors, else `[code => message]`).
+- **sApi**: discovered from composer `extra.sapi.route_providers` (two descriptors, `version: ""` so the path keeps
+  our own `analytics/v1/...`; sApi prefixes only its base path). sApi wraps every provider route in `sapi.jwt` and the
+  `web` group; ours add `sapi.jwt:<scope>` (`Config::apiScope()`: read, security, ingest). Only `Api\*Routes`
+  implement the sApi interface; `Api\Controller` has no sApi type. Answers `{"data": ...}` / problem+json.
+  Ingest takes the visitor from `X-AA-Client-IP/UA/Lang` and `X-AA-Host` (never the caller's own IP/UA: that would
+  be one library bot; country by GeoIP only, `Collector::accept(..., forwarded: true)`), no origin check, no per-IP rate limit (the JWT is the gate), the visitor's block applies, and
+  it only buffers (no query before the 202, tested).
+- **Exports** (`Export\Exporter`): reports from rollups (`REPORT_ROWS` cap), raw rows in id chunks of whole local
+  days up to `export.max_rows`, binary `visitor`/`session` as hex, `aa_signals` never (packed IPs). CSV cells via
+  `Security::cell()` except numbers. Raw rows and `actors` need `aanalytics_manage`; reports `aanalytics`.
 - **Soft integrations only**: string class names, `class_exists`, `Schema::hasTable` and `app()->bound()` inside
   try/catch. No sibling package goes in `require`.
 
