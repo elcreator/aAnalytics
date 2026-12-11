@@ -41,6 +41,9 @@ return new class extends Migration {
             $table->string('screen_class', 8)->default('');
             $table->boolean('is_bot')->default(false);
             $table->string('bot_kind', 32)->default('');
+            $table->string('bot_name', 64)->default('');
+            // Reverse-DNS check of a claimed crawler (aa:verify-bots): '' unknown, ok, fail.
+            $table->string('bot_check', 8)->default('');
             $table->unsignedInteger('engaged_ms')->default(0);
             $table->unsignedTinyInteger('scroll_pct')->default(0);
             // Client beacon id of a pageview: the later engagement beacon updates the hit by it.

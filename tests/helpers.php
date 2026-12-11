@@ -57,6 +57,7 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
     AanalyticsTestCore::$urls = [];
     Elcreator\aAnalytics\Support\Documents::reset();
     Elcreator\aAnalytics\Goals\Goals::reset();
+    Elcreator\aAnalytics\Classify\Bots::reset();
     $evo = evo();
     $evo->documentIdentifier = 0;
     $evo->documentOutput = '';
@@ -113,6 +114,7 @@ function aanalyticsRunCommand(string $name, array $arguments = []): array
         'aa:erase' => Elcreator\aAnalytics\Console\EraseCommand::class,
         'aa:doctor' => Elcreator\aAnalytics\Console\DoctorCommand::class,
         'aa:report' => Elcreator\aAnalytics\Console\ReportCommand::class,
+        'aa:verify-bots' => Elcreator\aAnalytics\Console\VerifyBotsCommand::class,
     ];
     $command = new $classes[$name]();
     $command->setLaravel(Illuminate\Container\Container::getInstance());

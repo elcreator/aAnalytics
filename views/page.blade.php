@@ -4,7 +4,7 @@
     evo-ui; with evo-ui (3.6+) it takes evo-ui's assets and theme classes.
 
     View data: $t (translator closure), $baseUrl, $csrfToken, $o (Overview::build(), null on the doctor tab or
-    without tables), $c (content tab data, else null), $g (goals tab data, else null), $goalTypes, $sites,
+    without tables), $c (content tab data, else null), $g (goals tab data, else null), $b (bots tab data, else null), $goalTypes, $sites,
     $presets, $canManage, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
 --}}
 @php
@@ -104,6 +104,7 @@
             <a href="{{ $link([]) }}" class="{{ $tab === 'overview' ? 'on' : '' }}">{{ $t('tab_overview') }}</a>
             <a href="{{ $link(['tab' => 'content']) }}" class="{{ $tab === 'content' ? 'on' : '' }}">{{ $t('tab_content') }}</a>
             <a href="{{ $link(['tab' => 'goals']) }}" class="{{ $tab === 'goals' ? 'on' : '' }}">{{ $t('tab_goals') }}</a>
+            <a href="{{ $link(['tab' => 'bots']) }}" class="{{ $tab === 'bots' ? 'on' : '' }}">{{ $t('tab_bots') }}</a>
             @if($canManage)
                 <a href="{{ $link(['tab' => 'doctor']) }}" class="{{ $tab === 'doctor' ? 'on' : '' }}">{{ $t('tab_doctor') }}</a>
             @endif
@@ -136,12 +137,13 @@
     <form class="aa-bar" method="get" action="{{ $baseUrl }}/">
         <div class="aa-presets">
             @foreach($presets as $preset)
-                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['tab' => in_array($tab, ['content', 'goals'], true) ? $tab : null, 'period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null, 'group' => $c['group'] ?? null, 'tv' => $c['tv'] ?? null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
+                <a href="{{ $baseUrl }}/?{{ http_build_query(array_filter(['tab' => in_array($tab, ['content', 'goals', 'bots'], true) ? $tab : null, 'period' => $preset, 'site' => count($sites) > 1 ? $o['site'] : null, 'group' => $c['group'] ?? null, 'tv' => $c['tv'] ?? null])) }}" class="{{ $o['period']['preset'] === $preset ? 'on' : '' }}">{{ $t('period_' . $preset) }}</a>
             @endforeach
         </div>
         <span class="aa-row">
             <input type="hidden" name="period" value="custom">
             @if($g !== null)<input type="hidden" name="tab" value="goals">@endif
+            @if($b !== null)<input type="hidden" name="tab" value="bots">@endif
             @if($c !== null)
                 <input type="hidden" name="tab" value="content">
                 <input type="hidden" name="group" value="{{ $c['group'] }}">
@@ -162,7 +164,85 @@
         <span class="aa-muted">{{ $t('compared_with', ['from' => $o['previous']['from'], 'to' => $o['previous']['to']]) }}</span>
     </form>
 
-@if($g !== null)
+@if($b !== null)
+    @php $botName = static fn (array $row): string => $row['bot_name'] !== '' ? $row['bot_name'] : $t('bot_unnamed'); @endphp
+    <section class="aa-kpis">
+        <div class="aa-card aa-kpi"><div class="l">{{ $t('bots_hits') }}</div><div class="v">{{ $num($b['hits']) }}</div><div class="aa-muted">{{ $t('bots_hits_hint') }}</div></div>
+        <div class="aa-card aa-kpi"><div class="l">{{ $t('bots_humans') }}</div><div class="v">{{ $num($b['humans']) }}</div><div class="aa-muted">{{ $t('bots_humans_hint') }}</div></div>
+        @if($b['edge'] !== null)
+            <div class="aa-card aa-kpi" id="aa-edge">
+                <div class="l">{{ $t('bots_edge') }}</div>
+                <div class="v">{{ $num($b['edge']['page_views']) }}</div>
+                <div class="aa-muted">{{ $b['edge']['bot_share'] === null ? $t('bots_edge_none') : $t('bots_edge_share', ['share' => number_format($b['edge']['bot_share'], 1), 'requests' => $num($b['edge']['requests'])]) }}</div>
+            </div>
+        @endif
+    </section>
+    <div class="aa-tables">
+        <section class="aa-card">
+            <h2>{{ $t('bots_by_class') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('bots_class') }}</th><th class="n">{{ $t('bots_col_hits') }}</th><th class="n">{{ $t('kpi_visitors') }}</th></tr></thead>
+                <tbody>
+                @forelse($b['classes'] as $row)
+                    <tr><td>{{ $t('bot_class_' . ($row['bot_kind'] !== '' ? str_replace('-', '_', $row['bot_kind']) : 'other')) }}</td><td class="n">{{ $num($row['hits']) }}</td><td class="n">{{ $num($row['visitors']) }}</td></tr>
+                @empty
+                    <tr><td colspan="3" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card" id="aa-ai">
+            <h2>{{ $t('bots_ai') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('bots_bot') }}</th><th class="n">{{ $t('bots_col_hits') }}</th></tr></thead>
+                <tbody>
+                @forelse($b['ai'] as $row)
+                    <tr><td>{{ $botName($row) }}</td><td class="n">{{ $num($row['hits']) }}</td></tr>
+                @empty
+                    <tr><td colspan="2" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+            @if($b['cloudflare'] !== null)
+                <p><a href="{{ $b['cloudflare'] }}" target="main">{{ $t('bots_ai_block') }}</a></p>
+            @else
+                <p class="aa-muted">{{ $t('bots_ai_hint') }}</p>
+            @endif
+        </section>
+        <section class="aa-card" style="grid-column:1/-1">
+            <h2>{{ $t('bots_by_bot') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('bots_bot') }}</th><th>{{ $t('bots_class') }}</th><th>{{ $t('bots_check') }}</th><th class="n">{{ $t('bots_col_hits') }}</th><th class="n">{{ $t('kpi_visitors') }}</th></tr></thead>
+                <tbody>
+                @forelse($b['bots'] as $row)
+                    <tr>
+                        <td>{{ $botName($row) }}</td>
+                        <td>{{ $t('bot_class_' . ($row['bot_kind'] !== '' ? str_replace('-', '_', $row['bot_kind']) : 'other')) }}</td>
+                        <td>{{ $row['bot_check'] !== '' ? $t('bot_check_' . $row['bot_check']) : '–' }}</td>
+                        <td class="n">{{ $num($row['hits']) }}</td>
+                        <td class="n">{{ $num($row['visitors']) }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+        <section class="aa-card" style="grid-column:1/-1">
+            <h2>{{ $t('bots_pages') }}</h2>
+            <table>
+                <thead><tr><th>{{ $t('col_page') }}</th><th class="n">{{ $t('bots_col_hits') }}</th><th class="n">{{ $t('bots_col_ai') }}</th></tr></thead>
+                <tbody>
+                @forelse($b['pages'] as $row)
+                    <tr><td class="p">{{ $pageName($row) }}</td><td class="n">{{ $num($row['hits']) }}</td><td class="n">{{ $num($row['ai_hits']) }}</td></tr>
+                @empty
+                    <tr><td colspan="3" class="aa-muted">{{ $t('no_data') }}</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </section>
+    </div>
+@elseif($g !== null)
     @php $keepGoals = $keep + ['tab' => 'goals']; @endphp
     <div class="aa-tables">
         <section class="aa-card" style="grid-column:1/-1" id="aa-goals">

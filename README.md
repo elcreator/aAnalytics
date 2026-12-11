@@ -136,17 +136,30 @@ The scheduler runs these through the same `schedule:run` cron line:
 | `aa:partitions` | daily, 03:15 | MySQL/MariaDB only: keeps daily partitions of the raw tables ready. Converts only empty tables; `--init` converts tables that already hold rows (this rewrites them). |
 | `aa:prune` | daily, 03:30 | Rolls up, then removes raw rows past `retention.raw_days` (default 60) and security rows past `retention.security_days` (default 14). Drops partitions where they exist, otherwise deletes in batches. Rollups are kept. |
 | `aa:report` | daily, 03:50 | Dispatches yesterday's `aAnalytics.PageStats` and `aAnalytics.NotFoundReport` events for other packages, once per day (`--day=Y-m-d`, `--force`). |
+| `aa:verify-bots` | every 10 minutes | Checks crawlers that claim to be Googlebot, Bingbot, Applebot and the like by reverse DNS plus forward confirmation (`--limit=N` IPs per run); results are reused per IP for `bots.verify_days`. A failed check marks the hits as an impersonator and raises a `bot_impersonation` signal. |
 | `aa:erase --visitor=<id>` | by hand | Cookie mode only: deletes one visitor's raw rows and identity links, then recomputes the days they touched. |
 
 Reports over date ranges read the rollups, so they trail the raw data by at most one rollup pass. The live view reads
 the raw hits of the last 30 minutes.
+
+## Bots
+
+Human numbers never include bots. A bundled list of user agents (`resources/bots.php`, MIT licence; extend it with
+`bots.extra` or replace it with `bots.list`) sorts declared bots into search engines, SEO tools, AI crawlers, social
+previews, monitors, feed readers and HTTP libraries; unlisted user agents that still say "bot", "crawler" or "spider"
+count as other bots. The beacon adds headless hints (only bits: `navigator.webdriver`, no languages, a zero-sized
+screen): webdriver alone, or the other two together, mark the pageview as a headless bot. A bot's events and vitals are
+not stored. Visitors with a browser user agent whose server hits never get a beacon within `bots.nojs_window` seconds
+are counted as **no JavaScript** in the bot report. The **Bots** tab shows traffic by class and by bot (with the DNS
+check result), AI crawlers (with a link to aCloudflare's module, where AI bots can be blocked, when it is installed), the
+most scraped pages, and with aCloudflare the edge pageviews against measured human pageviews.
 
 ## In the manager
 
 **Modules → Analytics** (permission `aanalytics`) shows visitors, pageviews, sessions, average engaged time and bounce
 rate for a period (today, 7, 30 or 90 days, or any range up to a year) compared with the period before, a daily chart,
 top pages, sources, channels (direct, organic, paid, social, email, referral, internal) by first and last touch, UTM
-campaigns, entry and exit pages, scroll depth, devices, browsers and countries, and the last 30 minutes. The **Goals** tab lists goals with conversions, visitors, rate and value, and the configured funnels. The **Content**
+campaigns, entry and exit pages, scroll depth, devices, browsers and countries, and the last 30 minutes. The **Goals** tab lists goals with conversions, visitors, rate and value, and the configured funnels. The **Bots** tab is described above. The **Content**
 tab groups pageviews by document, parent, template or TV value (for example all posters) and walks the document tree
 with totals per section; a renamed alias keeps its history, because hits store the document id. Annotations ("newsletter sent") mark days
 on the chart; adding and deleting them needs `aanalytics_manage`. The page is plain HTML and needs no JavaScript; on a

@@ -4,6 +4,7 @@ namespace Elcreator\aAnalytics;
 
 use Elcreator\aAnalytics\Capture\Beacon;
 use Elcreator\aAnalytics\Capture\LatteExtension;
+use Elcreator\aAnalytics\Classify\VerifyJob;
 use Elcreator\aAnalytics\Capture\Listeners;
 use Elcreator\aAnalytics\Console\DoctorCommand;
 use Elcreator\aAnalytics\Console\EraseCommand;
@@ -13,6 +14,7 @@ use Elcreator\aAnalytics\Console\ReportCommand;
 use Elcreator\aAnalytics\Console\RollupCommand;
 use Elcreator\aAnalytics\Console\SaltCommand;
 use Elcreator\aAnalytics\Console\Schedules;
+use Elcreator\aAnalytics\Console\VerifyBotsCommand;
 use Elcreator\aAnalytics\Contract\Events;
 use Elcreator\aAnalytics\Contract\Signals;
 use Elcreator\aAnalytics\Http\CollectController;
@@ -106,7 +108,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     /** Before any boot: a worker resolves and runs a queued job without booting the module. */
     protected function registerJobs(): void
     {
-        foreach ([RollupJob::NAME => RollupJob::class, PruneJob::NAME => PruneJob::class] as $name => $class) {
+        foreach ([RollupJob::NAME => RollupJob::class, PruneJob::NAME => PruneJob::class, VerifyJob::NAME => VerifyJob::class] as $name => $class) {
             if (!Jobs::has($name)) {
                 Jobs::register($name, $class);
             }
@@ -120,7 +122,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);
@@ -128,6 +130,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
         Schedules::cron($this->app, PartitionsCommand::NAME, PartitionsCommand::CRON);
         Schedules::cron($this->app, PruneCommand::NAME, PruneCommand::CRON);
         Schedules::cron($this->app, ReportCommand::NAME, ReportCommand::CRON);
+        Schedules::cron($this->app, VerifyBotsCommand::NAME, VerifyBotsCommand::CRON);
     }
 
     /**

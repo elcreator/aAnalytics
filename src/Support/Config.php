@@ -190,6 +190,30 @@ final class Config
         return (bool) static::get('beacon.stub', true);
     }
 
+    /** Claimed crawlers are checked by reverse DNS (`aa:verify-bots`). */
+    public static function botVerify(): bool
+    {
+        return (bool) static::get('bots.verify', true);
+    }
+
+    /** Days a verification result is reused for the same IP before it is checked again. */
+    public static function botVerifyDays(): int
+    {
+        return max(1, min(60, (int) static::get('bots.verify_days', 7)));
+    }
+
+    /** IPs looked up per `aa:verify-bots` run (each costs two DNS queries). */
+    public static function botVerifyLimit(): int
+    {
+        return max(1, (int) static::get('bots.verify_limit', 100));
+    }
+
+    /** Seconds around a server hit in which a beacon of the same visitor must arrive, else `no-js`. */
+    public static function noJsWindow(): int
+    {
+        return max(60, min(86400, (int) static::get('bots.nojs_window', 1800)));
+    }
+
     public static function rawRetentionDays(): int
     {
         return max(1, (int) static::get('retention.raw_days', 60));

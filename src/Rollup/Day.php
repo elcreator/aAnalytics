@@ -2,6 +2,8 @@
 
 namespace Elcreator\aAnalytics\Rollup;
 
+use Carbon\Carbon;
+use Elcreator\aAnalytics\Classify\Bots;
 use Elcreator\aAnalytics\Collect\Channel;
 use Elcreator\aAnalytics\Goals\Goals;
 use Elcreator\aAnalytics\Support\Documents;
@@ -27,11 +29,17 @@ use Illuminate\Support\Facades\DB;
  * `events.download_window` count once, in the events rollup and in goals alike. Goals follow
  * {@see Goals}: a pageview goal counts once per session, an event goal every time. Goal
  * definitions are read at rollup time, so a changed goal only affects days recomputed later.
+ *
+ * Bots: every hit flagged `is_bot` (any source) counts in `aa_bots_daily` by class, name and
+ * verification, and per page in `aa_bot_pages_daily`. So does a `no-js` server hit: a browser UA,
+ * a visitor hash, and no beacon row of that visitor within `bots.nojs_window` seconds either side
+ * (decided only once the window is over, and only on a site-day that has beacons at all). Server
+ * hits are counted as recorded, not scaled by `server_hits.sample`.
  */
 final class Day
 {
     /** Rollup tables this class fills, by short name (`aa_<name>_daily`). */
-    public const TABLES = ['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals'];
+    public const TABLES = ['totals', 'pages', 'sources', 'devices', 'geo', 'events', 'goals', 'bots', 'bot_pages'];
 
     /** @var array<string, list<string>> dimension columns per rollup */
     public const DIMENSIONS = [
@@ -42,6 +50,8 @@ final class Day
         'geo' => ['country', 'lang'],
         'events' => ['name', 'doc_id'],
         'goals' => ['goal'],
+        'bots' => ['bot_kind', 'bot_name', 'bot_check'],
+        'bot_pages' => ['doc_id', 'path'],
     ];
 
     /** @var array<string, list<string>> metric columns per rollup (every row carries all of them: one multi-row INSERT) */
@@ -53,6 +63,8 @@ final class Day
         'geo' => ['views', 'visitors'],
         'events' => ['count', 'visitors', 'value_sum'],
         'goals' => ['conversions', 'visitors', 'value_sum'],
+        'bots' => ['hits', 'visitors'],
+        'bot_pages' => ['hits', 'ai_hits'],
     ];
 
     public static function table(string $name): string
@@ -181,6 +193,8 @@ final class Day
             }
         }
 
+        $this->bots($acc, $siteKey, $day);
+
         $rows = [];
 
         foreach ($acc as $name => $groups) {
@@ -219,6 +233,63 @@ final class Day
 
         if ($visitor !== null) {
             $acc[$name][$hash]['visitors'][$visitor] = true;
+        }
+    }
+
+    /** Bot hits by class, name and check, and per page; then the `no-js` visitors' server hits. */
+    private function bots(array &$acc, string $siteKey, string $day): void
+    {
+        [$from, $to] = self::bounds($day);
+        $base = fn () => DB::table('aa_hits')->where('site_key', $siteKey)->where('ts', '>=', $from)->where('ts', '<', $to);
+
+        foreach ($base()->select(['doc_id', 'path', 'visitor', 'bot_kind', 'bot_name', 'bot_check'])->where('is_bot', true)->orderBy('id')->cursor() as $hit) {
+            $kind = (string) $hit->bot_kind;
+            $this->add($acc, 'bots', [$kind, (string) $hit->bot_name, (string) $hit->bot_check], self::bytes($hit->visitor), ['hits' => 1]);
+            $this->add($acc, 'bot_pages', [(int) $hit->doc_id, (string) $hit->path], null, ['hits' => 1, 'ai_hits' => $kind === Bots::AI ? 1 : 0]);
+        }
+
+        $beacons = [];
+
+        foreach ($base()->select(['ts', 'visitor'])->where('source', Pageviews::SOURCE)->whereNotNull('visitor')->cursor() as $row) {
+            $visitor = self::bytes($row->visitor);
+
+            if ($visitor !== null) {
+                $beacons[$visitor][] = strtotime((string) $row->ts);
+            }
+        }
+
+        if ($beacons === []) {
+            return;
+        }
+
+        $window = Config::noJsWindow();
+        $decided = Carbon::now()->getTimestamp() - $window;
+
+        $servers = $base()
+            ->select(['ts', 'doc_id', 'path', 'visitor', 'browser'])
+            ->where('source', 'server')
+            ->where('is_bot', false)
+            ->whereNotNull('visitor')
+            ->whereNotIn('browser', ['', 'Other'])
+            ->orderBy('id')
+            ->cursor();
+
+        foreach ($servers as $hit) {
+            $visitor = self::bytes($hit->visitor);
+            $at = strtotime((string) $hit->ts);
+
+            if ($visitor === null || $at > $decided) {
+                continue;
+            }
+
+            foreach ($beacons[$visitor] ?? [] as $seen) {
+                if (abs($seen - $at) <= $window) {
+                    continue 2;
+                }
+            }
+
+            $this->add($acc, 'bots', [Bots::NO_JS, '', ''], $visitor, ['hits' => 1]);
+            $this->add($acc, 'bot_pages', [(int) $hit->doc_id, (string) $hit->path], null, ['hits' => 1]);
         }
     }
 

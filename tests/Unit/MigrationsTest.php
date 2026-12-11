@@ -8,9 +8,9 @@ use Illuminate\Database\QueryException;
 
 const AANALYTICS_TABLES = [
     'aa_hits', 'aa_events', 'aa_vitals', 'aa_signals',
-    'aa_actors', 'aa_actor_evidence', 'aa_annotations', 'aa_salts', 'aa_sessions_live', 'aa_identities', 'aa_rollup_state', 'aa_beacons', 'aa_goals',
+    'aa_actors', 'aa_actor_evidence', 'aa_annotations', 'aa_salts', 'aa_sessions_live', 'aa_identities', 'aa_rollup_state', 'aa_beacons', 'aa_goals', 'aa_bot_checks',
     'aa_totals_daily', 'aa_pages_daily', 'aa_sources_daily', 'aa_devices_daily', 'aa_geo_daily', 'aa_events_daily',
-    'aa_goals_daily', 'aa_vitals_daily', 'aa_bots_daily', 'aa_security_daily',
+    'aa_goals_daily', 'aa_vitals_daily', 'aa_bots_daily', 'aa_bot_pages_daily', 'aa_security_daily',
 ];
 
 it('boots the provider and builds every table of the data model on SQLite', function () {
@@ -30,7 +30,7 @@ it('has the key columns the data model names', function () {
     expect(Capsule::schema()->hasColumns('aa_hits', [
         'id', 'ts', 'site_key', 'source', 'doc_id', 'path', 'query_redacted', 'status', 'visitor', 'session',
         'ref_host', 'ref_path', 'channel', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
-        'device', 'browser', 'os', 'country', 'lang', 'screen_class', 'is_bot', 'bot_kind', 'engaged_ms', 'scroll_pct', 'beacon',
+        'device', 'browser', 'os', 'country', 'lang', 'screen_class', 'is_bot', 'bot_kind', 'bot_name', 'bot_check', 'engaged_ms', 'scroll_pct', 'beacon',
     ]))->toBeTrue()
         ->and(Capsule::schema()->hasColumns('aa_events', ['ts', 'site_key', 'visitor', 'session', 'doc_id', 'name', 'props', 'value']))->toBeTrue()
         ->and(Capsule::schema()->hasColumns('aa_vitals', ['ts', 'site_key', 'doc_id', 'path', 'metric', 'value', 'rating', 'device', 'attribution']))->toBeTrue()

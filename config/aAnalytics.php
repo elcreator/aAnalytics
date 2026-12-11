@@ -110,6 +110,21 @@ return [
         'tv' => '',
     ],
 
+    // Bot classification (Classify\Bots). Human reports never include bots; the Bots tab shows them.
+    'bots' => [
+        // Known-bot list: a PHP file returning [name, class, regex, verify domains] entries; empty
+        // means the bundled resources/bots.php. `extra` entries are checked first.
+        'list' => '',
+        'extra' => [],
+        // Check claimed crawlers (Googlebot, Bingbot, Applebot, ...) by reverse DNS plus forward
+        // confirmation in aa:verify-bots; results are reused per IP for verify_days.
+        'verify' => true,
+        'verify_days' => 7,
+        'verify_limit' => 100,
+        // A visitor with a browser UA whose server hits get no beacon within this many seconds is `no-js`.
+        'nojs_window' => 1800,
+    ],
+
     'retention' => [
         // Raw rows (aa_hits, aa_events, aa_vitals); rollups are kept indefinitely.
         'raw_days' => 60,
