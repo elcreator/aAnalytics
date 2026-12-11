@@ -6,6 +6,7 @@ use Elcreator\aAnalytics\Capture\Beacon;
 use Elcreator\aAnalytics\Capture\LatteExtension;
 use Elcreator\aAnalytics\Classify\VerifyJob;
 use Elcreator\aAnalytics\Capture\Listeners;
+use Elcreator\aAnalytics\Console\DemoCommand;
 use Elcreator\aAnalytics\Console\DigestCommand;
 use Elcreator\aAnalytics\Console\DoctorCommand;
 use Elcreator\aAnalytics\Console\EraseCommand;
@@ -136,7 +137,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     protected function registerConsole(): void
     {
         if (method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole()) {
-            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class, ScoreCommand::class, DigestCommand::class, ExportCommand::class]);
+            $this->commands([SaltCommand::class, RollupCommand::class, PruneCommand::class, PartitionsCommand::class, EraseCommand::class, DoctorCommand::class, ReportCommand::class, VerifyBotsCommand::class, ScoreCommand::class, DigestCommand::class, ExportCommand::class, DemoCommand::class]);
         }
 
         Schedules::cron($this->app, SaltCommand::NAME, SaltCommand::CRON);

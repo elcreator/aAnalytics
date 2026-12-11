@@ -1,0 +1,20 @@
+# The demo stack: the CMS with aAnalytics installed (ci/compose.yaml's `serve`),
+# seeded by `artisan aa:demo --run` with 30 days of hits, events, web vitals,
+# security signals (scored into actors with evidence) and annotations, then
+# rolled up. Nothing leaves the container: no GeoIP, DNS or edge calls.
+#
+#   ci/demo.sh                                           build, start, seed, print URLs
+#   docker.exe compose -f ci/compose.demo.yaml down -v   throw it all away
+#
+# CMS:  http://localhost:8082/manager/   admin / Passw0rd123
+
+name: aanalytics-demo
+
+services:
+  serve:
+    extends:
+      file: compose.yaml
+      service: serve
+
+volumes:
+  composer-cache:

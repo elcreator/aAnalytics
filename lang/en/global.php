@@ -229,6 +229,9 @@ return [
     'salt_tables_missing' => 'The aAnalytics tables are missing. Run the migrations first.',
 
     'rollup_done' => 'Rollups: :days site-day(s) recomputed, :rows row(s) written.',
+    'demo_dry' => 'aa:demo writes :days day(s) of demo data (hits, events, vitals, security signals, annotations, demo pages and goals), then scores and rolls them up. Add --run to write it; --fresh empties the aAnalytics data tables first.',
+    'demo_has_data' => 'The aAnalytics tables already hold data. Use --fresh to empty them first (this deletes the collected data).',
+    'demo_done' => 'Demo data for :days day(s): :hits hit(s), :events event(s), :vitals vital(s), :signals signal(s), :annotations annotation(s), :goals goal(s), :documents page(s) created.',
     'prune_table' => ':table: rows before :cutoff removed (:rows row(s), :partitions partition(s)).',
     'prune_skipped' => ':table: skipped until the first rollup pass.',
     'partitions_unsupported' => 'Partitions need MySQL or MariaDB; pruning uses batched DELETE on this database.',
