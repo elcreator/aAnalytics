@@ -18,7 +18,8 @@ document form an **Analytics** tab: views over 7, 30 and 90 days, engagement, sc
 vitals and 404s at the document's former addresses.
 
 The **Security** tab, its JSON and the security line of the home widget need `aanalytics_security` as well; without
-it they are not shown.
+it they are not shown. Security actions (allow, challenge, block, unblock) need both `aanalytics_manage` and
+`aanalytics_security`.
 
 The **Doctor** tab (`aanalytics_manage`), and `php artisan aa:doctor` in a shell, check the installation: tables and
 partitions, the CMS scheduler heartbeat, the last rollup pass, today's salt, the queue, whether the collector and the

@@ -40,6 +40,9 @@ final class Operations
         'security.action' => ['action', Permissions::MANAGE],
     ];
 
+    /** Permissions a tool needs on top of its own (all of them; eMCP's gate only does "any of"). */
+    private const ALSO = ['security.action' => [Permissions::SECURITY]];
+
     public const SOURCE_DIMENSIONS = ['channel', 'ref_host', 'utm_source', 'utm_medium', 'utm_campaign'];
 
     public const LIMIT = 20;
@@ -59,10 +62,26 @@ final class Operations
     public static function permitted(string $tool): bool
     {
         try {
-            return isset(self::TOOLS[$tool]) && (bool) evo()->hasPermission(self::permission($tool));
+            if (!isset(self::TOOLS[$tool])) {
+                return false;
+            }
+
+            return self::missing($tool) === null;
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /** The first permission the acting manager lacks for the tool, or null. */
+    private static function missing(string $tool): ?string
+    {
+        foreach ([self::permission($tool), ...(self::ALSO[$tool] ?? [])] as $permission) {
+            if (!evo()->hasPermission($permission)) {
+                return $permission;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -79,7 +98,7 @@ final class Operations
         }
 
         if (!self::permitted($tool)) {
-            throw new ApiException('forbidden', Lang::get('api_forbidden', ['permission' => self::permission($tool)]), 403);
+            throw new ApiException('forbidden', Lang::get('api_forbidden', ['permission' => self::missing($tool) ?? self::permission($tool)]), 403);
         }
 
         return self::{self::TOOLS[$tool][0]}($args);

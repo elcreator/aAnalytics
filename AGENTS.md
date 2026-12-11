@@ -368,7 +368,7 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
   exist, and `mcp.enable`; any error = no tools. `Mcp\*` classes are never autoloaded otherwise. Tools are thin: the
   logic, the permission re-check and argument validation live in `Api\Operations` (tested without eMCP). Each tool
   has both `#[Name]` and `TOOL` (a test keeps them equal). Permissions: analytics.* `aanalytics`, security.threats /
-  actor `aanalytics_security`, security.action `aanalytics_manage`. `security.action` is `WritesSite` only; a block
+  actor `aanalytics_security`, security.action `aanalytics_manage` + `aanalytics_security` (eMCP gates only the first; Operations rechecks both). `security.action` is `WritesSite` only; a block
   in `auto` mode asks `CallPermissions::destructiveAllowed()` (string name, seam `Operations::$callGate`) and is
   refused without it, never downgraded. The user id is `getLoginUserID('mgr')` (eMCP impersonation), never an
   argument. An `ApiException` becomes `ValidationException` (field errors, else `[code => message]`).

@@ -596,6 +596,23 @@ it('keeps actors and their IPs from a role without the security permission', fun
         ->and($controller->export(aanalyticsManagerRequest('GET', '/export', ['report' => 'actors']))->getContent())->toContain('203.0.113.150');
 });
 
+it('refuses a security action to a role that cannot see actors', function () {
+    aanalyticsViews();
+    $controller = new ManagerController();
+    $post = static fn () => $controller->securityAction(aanalyticsManagerRequest('POST', '/security/action', ['_token' => 'tok-123', 'target' => '203.0.113.131', 'action' => 'block', 'reason' => 'scanner']));
+
+    foreach ([['aanalytics_manage'], ['aanalytics', 'aanalytics_manage'], ['aanalytics', 'aanalytics_security']] as $permissions) {
+        AanalyticsTestCore::$permissions = $permissions;
+        expect($post()->getStatusCode())->toBe(403);
+    }
+
+    expect(Capsule::table('aa_actors')->count())->toBe(0);
+
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security', 'aanalytics_manage'];
+    expect($post()->getStatusCode())->toBe(303)
+        ->and(aaresActor('203.0.113.131')->status)->toBe('block');
+});
+
 it('alerts on the dashboard and builds the daily digest', function () {
     AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security'];
     aaresMode('suggest');
