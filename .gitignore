@@ -1,4 +1,3 @@
-/docs/
 /tmp/
 /.idea/
 /proposal.pdf
@@ -6,3 +5,4 @@
 /composer.lock
 /.phpunit.cache/
 /dist/
+/docs/ROADMAP.md
