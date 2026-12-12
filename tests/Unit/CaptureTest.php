@@ -86,6 +86,13 @@ it('renders one tag with the doc id, the collector path and a cache-busting vers
     expect(Beacon::tag(1))->not->toContain('data-v');
 });
 
+it('takes the install path from MODX_BASE_URL, not from a base_url a language plugin localized', function () {
+    expect(Beacon::installPath('/', '/en/'))->toBe('')
+        ->and(Beacon::installPath('/sub/', '/sub/en/'))->toBe('/sub')
+        ->and(Beacon::installPath(null, '/sub/'))->toBe('/sub')
+        ->and(Beacon::installPath(null, ''))->toBe('');
+});
+
 it('injects the tag once, before the last </body>', function () {
     $html = "<html><body><script>var s = '</body>';</script><p>x</p></body></html>";
 

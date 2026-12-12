@@ -134,20 +134,31 @@ final class Beacon
         return '#<script\b[^>]*\bsrc="' . preg_quote(htmlspecialchars(self::scriptUrl(), ENT_QUOTES, 'UTF-8'), '#') . '(?:\?[^"]*)?"[^>]*>\s*</script>#i';
     }
 
-    /** `base_url` without its trailing slash: empty for a site at the domain root. */
     private static function basePath(): string
     {
-        $base = defined('MODX_BASE_URL') ? (string) MODX_BASE_URL : '/';
+        $setting = '';
 
         try {
             if (function_exists('evo') && method_exists(evo(), 'getConfig')) {
-                $base = (string) (evo()->getConfig('base_url') ?: $base);
+                $setting = (string) evo()->getConfig('base_url');
             }
         } catch (\Throwable) {
-            // Keep the constant.
+            // The constant, or the domain root.
         }
 
-        $base = '/' . trim(str_replace('\\', '/', $base), '/');
+        return self::installPath(defined('MODX_BASE_URL') ? (string) MODX_BASE_URL : null, $setting);
+    }
+
+    /**
+     * The site's install path without its trailing slash: empty for a site at the domain root. The
+     * MODX_BASE_URL constant wins over the `base_url` setting, which language plugins (sLang) rewrite
+     * to `/en/` on translated pages, where `/en/assets/e.js` and `/en/_e` do not exist.
+     *
+     * @internal
+     */
+    public static function installPath(?string $constant, string $setting): string
+    {
+        $base = '/' . trim(str_replace('\\', '/', $constant ?? $setting), '/');
 
         return $base === '/' ? '' : $base;
     }
