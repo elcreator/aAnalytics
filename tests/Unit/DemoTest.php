@@ -100,6 +100,37 @@ it('keeps synthetic page ids when there is no site_content table', function () {
         ->and(Capsule::table('aa_hits')->where('source', 'beacon')->min('doc_id'))->toBe(1);
 });
 
+it('leaves a page on a template rendered from a view file alone: it is empty in the database', function () {
+    Capsule::schema()->create('site_content', function ($table) {
+        $table->increments('id');
+        $table->string('pagetitle')->default('');
+        $table->string('alias')->default('');
+        $table->integer('parent')->default(0);
+        $table->integer('template')->default(0);
+        $table->integer('deleted')->default(0);
+    });
+    Capsule::schema()->create('site_templates', function ($table) {
+        $table->increments('id');
+        $table->string('templatename')->default('');
+        $table->string('templatealias')->default('');
+        $table->string('description')->default('');
+        $table->text('content')->nullable();
+        $table->integer('createdon')->default(0);
+        $table->integer('editedon')->default(0);
+    });
+    Capsule::table('site_content')->insert(['id' => 1, 'pagetitle' => 'Home', 'template' => 12]);
+    Capsule::table('site_content')->insert(['id' => 2, 'pagetitle' => 'Thank you', 'alias' => 'thank-you', 'template' => 13]);
+    Capsule::table('site_templates')->insert(['id' => 12, 'templatename' => 'Shop: home', 'templatealias' => 'shop-home', 'content' => '']);
+    Capsule::table('site_templates')->insert(['id' => 13, 'templatename' => 'Plain', 'templatealias' => 'plain', 'content' => '']);
+
+    (new Seeder(1, viewExists: static fn (string $name) => $name === 'shop-home'))->run();
+
+    $demo = (int) Capsule::table('site_templates')->where('templatealias', 'aanalytics-demo')->value('id');
+
+    expect(Capsule::table('site_content')->where('id', 1)->value('template'))->toBe(12)
+        ->and(Capsule::table('site_content')->where('id', 2)->value('template'))->toBe($demo);
+});
+
 it('gives demo pages whose template prints no </body> the demo HTML template, so the beacon has a place', function () {
     Capsule::schema()->create('site_content', function ($table) {
         $table->increments('id');

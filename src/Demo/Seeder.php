@@ -129,6 +129,8 @@ final class Seeder
         private readonly int $days = 30,
         private readonly int $seed = 20261210,
         private readonly string $siteKey = SiteKey::DEFAULT,
+        /** @var (\Closure(string): bool)|null whether a view file renders this name; default: the core's view factory */
+        private readonly ?\Closure $viewExists = null,
     ) {
     }
 
@@ -295,12 +297,27 @@ final class Seeder
             }
 
             $full = DB::table('site_templates')->where('content', 'like', '%</body>%')->pluck('id')->map(static fn ($v) => (int) $v)->all();
+            // A template rendered from a view file (Blade, or Latte with aLatteX) is empty in the database: it is the site's own.
+            foreach (DB::table('site_templates')->where('id', '!=', $id)->get(['id', 'templatealias']) as $row) {
+                if ((string) $row->templatealias !== '' && $this->viewExists((string) $row->templatealias)) {
+                    $full[] = (int) $row->id;
+                }
+            }
             $changed = DB::table('site_content')
                 ->whereIn('id', array_column($this->pages, 'id'))
                 ->whereNotIn('template', $full)
                 ->update(['template' => (int) $id]) > 0 || $changed;
 
             return $changed;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function viewExists(string $name): bool
+    {
+        try {
+            return $this->viewExists !== null ? ($this->viewExists)($name) : (bool) app('view')->exists($name);
         } catch (\Throwable) {
             return false;
         }
