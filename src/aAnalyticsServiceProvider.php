@@ -51,7 +51,11 @@ class aAnalyticsServiceProvider extends ServiceProvider
     /** Translation namespace, config key under `cms.settings` and the name the module prefix derives from. */
     public const NAME = 'aAnalytics';
 
-    public const MODULE_ICON = 'fa fa-chart-line';
+    /**
+     * Menu icons, best first: Tabler names need their SVG in the installed blade-tabler-icons, the
+     * last one is Font Awesome 5 for a manager without them (3.6 no longer loads Font Awesome).
+     */
+    public const MODULE_ICONS = ['tabler-chart-line', 'fa fa-chart-line'];
 
     /** aLatteX's engine, by name: a soft integration. */
     public const LATTE_ENGINE = 'Elcreator\\aLatteX\\LattexEngine';
@@ -194,7 +198,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->app->registerRoutingModule(self::NAME, __DIR__ . '/Http/routes.php', self::MODULE_ICON);
+        $this->app->registerRoutingModule(self::NAME, __DIR__ . '/Http/routes.php', $this->moduleIcon());
     }
 
     /** The manager home widget: manager requests only, never the front end or a console. */
@@ -331,5 +335,32 @@ class aAnalyticsServiceProvider extends ServiceProvider
         $console = method_exists($this->app, 'runningInConsole') && $this->app->runningInConsole();
 
         return $console || (defined('IN_MANAGER_MODE') && IN_MANAGER_MODE === true);
+    }
+
+    /** The first of MODULE_ICONS the manager can draw: `svg()` throws on a Tabler name the installed set lacks. */
+    protected function moduleIcon(): string
+    {
+        $dir = function_exists('svg') ? $this->tablerSvgDir() : null;
+        foreach (self::MODULE_ICONS as $icon) {
+            if (!str_starts_with($icon, 'tabler-')) {
+                return $icon;
+            }
+            if ($dir !== null && is_file($dir . '/' . substr($icon, 7) . '.svg')) {
+                return $icon;
+            }
+        }
+
+        return 'fa fa-cube';
+    }
+
+    protected function tablerSvgDir(): ?string
+    {
+        $package = 'secondnetwork/blade-tabler-icons';
+        if (!class_exists(\Composer\InstalledVersions::class) || !\Composer\InstalledVersions::isInstalled($package)) {
+            return null;
+        }
+        $path = \Composer\InstalledVersions::getInstallPath($package);
+
+        return $path === null ? null : $path . '/resources/svg';
     }
 }

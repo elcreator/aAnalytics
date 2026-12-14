@@ -50,7 +50,7 @@ it('registers the manager module with a routes file that exists', function () {
     expect($this->app->modules)->toHaveCount(1)
         ->and($this->app->modules[0][0])->toBe('aAnalytics')
         ->and(is_file($this->app->modules[0][1]))->toBeTrue()
-        ->and($this->app->modules[0][2])->toBe(aAnalyticsServiceProvider::MODULE_ICON);
+        ->and($this->app->modules[0][2])->toBeIn(aAnalyticsServiceProvider::MODULE_ICONS);
 });
 
 it('registers nothing in the manager when disabled', function () {
@@ -81,4 +81,49 @@ it('exposes its English messages under the aAnalytics namespace', function () {
     (new aAnalyticsServiceProvider($this->app))->boot();
 
     expect($translator->get('aAnalytics::global.module_name'))->toBe('Analytics');
+});
+
+it('picks the menu icon the installed Tabler set has, else Font Awesome', function (array $svgs, string $icon) {
+    $dir = sys_get_temp_dir() . '/aanalytics-tabler-' . bin2hex(random_bytes(4));
+    mkdir($dir);
+    foreach ($svgs as $svg) {
+        file_put_contents($dir . '/' . $svg . '.svg', '<svg/>');
+    }
+    $provider = new class(new Illuminate\Container\Container(), $dir) extends aAnalyticsServiceProvider {
+        public function __construct($app, private string $dir)
+        {
+            parent::__construct($app);
+        }
+
+        public function icon(): string
+        {
+            return $this->moduleIcon();
+        }
+
+        protected function tablerSvgDir(): ?string
+        {
+            return $this->dir;
+        }
+    };
+
+    try {
+        expect($provider->icon())->toBe($icon);
+    } finally {
+        array_map('unlink', glob($dir . '/*.svg') ?: []);
+        rmdir($dir);
+    }
+})->with([
+    'Tabler set' => [['chart-line'], 'tabler-chart-line'],
+    'no Tabler SVG' => [[], 'fa fa-chart-line'],
+]);
+
+it('prefers a Tabler icon the installed set has', function () {
+    $package = 'secondnetwork/blade-tabler-icons';
+    if (!class_exists(Composer\InstalledVersions::class) || !Composer\InstalledVersions::isInstalled($package)) {
+        $this->markTestSkipped('blade-tabler-icons is not installed.');
+    }
+
+    $svg = Composer\InstalledVersions::getInstallPath($package) . '/resources/svg/' . substr(aAnalyticsServiceProvider::MODULE_ICONS[0], 7) . '.svg';
+
+    expect(is_file($svg))->toBeTrue();
 });
