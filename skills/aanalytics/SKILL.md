@@ -2,7 +2,7 @@
 name: aanalytics
 description: Reads first-party traffic, goals, web vitals, bots and security actors of an Evolution CMS site via aAnalytics eMCP tools, and blocks or allows IPs. Use for "how is the site doing", traffic sources, slow pages, bots or attack questions. Do NOT use for Google Analytics or Cloudflare dashboards.
 version: "1.0.0"
-license: GPL-3.0-or-later
+license: MIT
 compatibility: Evolution CMS 3.5.2+ with evolution-cms/emcp and elcreator/aanalytics installed; an MCP client connected to the site's eMCP server
 metadata:
   author: Artur Kyryliuk <mail@artur.work>
