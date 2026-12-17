@@ -12,8 +12,8 @@ slowing pages" with a fix per installed package: resize with aCloudflare's `cfIm
 pooled over a period read the raw samples, so they reach back `retention.raw_days`; the trend is kept indefinitely. The **Bots** tab is described in [Security and bots](security.md#bots). The **Content**
 tab groups pageviews by document, parent, template or TV value (for example all posters) and walks the document tree
 with totals per section; a renamed alias keeps its history, because hits store the document id. Annotations ("newsletter sent") mark days
-on the chart; adding and deleting them needs `aanalytics_manage`. The page is plain HTML and needs no JavaScript; on a
-manager with evo-ui it uses evo-ui's theme. The manager home gets an Analytics widget with today's numbers, and the
+on the chart; adding and deleting them needs `aanalytics_manage`. The page is plain HTML and needs no JavaScript. It
+follows the manager's theme: evo-ui's where evo-ui is installed, else it is dark in the manager's darkest mode. The manager home gets an Analytics widget with today's numbers, and the
 document form an **Analytics** tab: views over 7, 30 and 90 days, engagement, scroll depth, sources, top events, web
 vitals and 404s at the document's former addresses.
 

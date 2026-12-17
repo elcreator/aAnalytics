@@ -439,7 +439,7 @@ it('partitions only for a manager with a valid token', function () {
 it('shows the partition button only on the warning and while the worker runs', function () {
     $render = static fn (string $status, string $queue = 'ok'): string => Illuminate\Container\Container::getInstance()->make('view')->make('aAnalytics::page', [
         't' => static fn (string $key, array $replace = []): string => Elcreator\aAnalytics\Support\Lang::get($key, $replace),
-        'baseUrl' => '/m', 'csrfToken' => 'tok-123', 'o' => null, 'sites' => [], 'canManage' => true, 'tab' => 'doctor', 'notice' => null, 'evoTheme' => null,
+        'baseUrl' => '/m', 'csrfToken' => 'tok-123', 'o' => null, 'sites' => [], 'canManage' => true, 'tab' => 'doctor', 'notice' => null, 'theme' => Manager::theme(),
         'checks' => [['id' => 'partitions', 'status' => $status, 'message' => 'x'], ['id' => 'queue', 'status' => $queue, 'message' => 'y']],
     ])->render();
 
@@ -466,4 +466,78 @@ it('explains every security mode and marks the current one', function () {
         ->toContain('core/custom/config/cms/settings/aAnalytics.php')
         ->toContain('\'mode\' =&gt; \'suggest\'')
         ->not->toContain('security_mode');
+});
+
+// --- Theme ----------------------------------------------------------------------------------
+
+it('takes the theme of the core manager without evo-ui: only darkness has dark pages', function (string $style, string $mode, string $class) {
+    AanalyticsTestCore::$permissions = ['aanalytics'];
+    $this->app->instance('ManagerTheme', new class($style) {
+        public function __construct(private string $style)
+        {
+        }
+
+        public function getThemeStyle(): string
+        {
+            return $this->style;
+        }
+    });
+
+    $html = (string) (new ManagerController())->index(aanalyticsManagerRequest())->getContent();
+    AanalyticsTestCore::$permissions = [];
+    $denied = (string) (new ManagerController())->index(aanalyticsManagerRequest())->getContent();
+
+    expect(Manager::theme())->toMatchArray(['evoUi' => false, 'mode' => $mode])
+        ->and($html)->toContain('<html lang="en" class="' . $class . '">')->toContain('<body class="' . $class . '"')
+        // Without evo-ui's script nothing would keep the attribute in step with the manager's switch.
+        ->not->toMatch('/<(html|body)[^>]*data-theme/')
+        ->and($denied)->toContain('color-scheme:' . $mode);
+})->with([['lightness', 'light', ''], ['light', 'light', ''], ['dark', 'light', ''], ['darkness', 'dark', 'darkness']]);
+
+it('is light when the manager theme is unknown', function () {
+    expect(Manager::theme())->toBe(['evoUi' => false, 'classes' => '', 'theme' => '', 'mode' => 'light']);
+});
+
+it('takes the theme and the assets of evo-ui when it is installed', function () {
+    require_once aanalyticsPath('tests/stubs/EvoUi.php');
+    $this->app->make('view')->addNamespace('evo', aanalyticsPath('tests/stubs/evo-ui'));
+    AanalyticsTestCore::$permissions = ['aanalytics'];
+    EvoUI\Support\ManagerContext::$theme = 'evodark';
+
+    $html = (string) (new ManagerController())->index(aanalyticsManagerRequest())->getContent();
+
+    expect(Manager::theme())->toBe(['evoUi' => true, 'classes' => 'dark', 'theme' => 'evodark', 'mode' => 'dark'])
+        ->and($html)->toContain('/evo-ui.css')
+        ->toMatch('/<body class="evo-ui-page dark" data-theme="evodark" data-theme-mode="dark"/');
+});
+
+it('keeps every colour of the page in a variable that both themes define', function () {
+    $css = (string) preg_replace('#.*<style>|</style>.*|\{\{--.*?--\}\}#s', '', (string) file_get_contents(aanalyticsPath('views/page.blade.php')));
+    preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
+    $defined = $fixed = [];
+    $dark = '[data-theme-mode="dark"] .aa,.darkness .aa';
+
+    foreach ($rules as [, $selector, $body]) {
+        $selector = trim($selector);
+        if (preg_match_all('/(--aa-[a-z0-9]+):/', $body, $names)) {
+            $defined[$selector] = $names[1];
+            $body = (string) preg_replace('/--aa-[a-z0-9]+:[^;]*;?/', '', $body);
+        }
+        // White on a status pill or on --aa-fill, and the modal's shade, are the same on both themes.
+        if (preg_match('/#[0-9a-f]{3}|\brgb|prefers-color-scheme/i', $body) && !str_contains($body, 'var(--aa-fill)') && !preg_match('/^\.aa-status|::backdrop$/', $selector)) {
+            $fixed[] = $selector;
+        }
+    }
+
+    preg_match_all('/var\((--evo-ui-[a-z-]+)/', $css, $evoUi);
+    preg_match_all('/var\((--aa-[a-z0-9]+)/', $css, $used);
+
+    expect($fixed)->toBe([])
+        ->and($css)->not->toContain('prefers-color-scheme')
+        ->and(array_keys($defined))->toBe(['.aa', $dark])
+        // --aa-fill carries white text on both themes.
+        ->and(array_values(array_diff($defined['.aa'], $defined[$dark])))->toBe(['--aa-fill'])
+        ->and(array_values(array_diff($used[1], $defined['.aa'])))->toBe([])
+        // A name evo-ui does not have falls back silently: these are the ones it defines.
+        ->and(array_values(array_diff($evoUi[1], ['--evo-ui-text', '--evo-ui-bg', '--evo-ui-surface', '--evo-ui-border'])))->toBe([]);
 });

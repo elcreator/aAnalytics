@@ -6,7 +6,7 @@
     View data: $t (translator closure), $baseUrl, $csrfToken, $o (Overview::build(), null on the doctor tab or
     without tables), $c (content tab data, else null), $g (goals tab data, else null), $b (bots tab data, else null),
     $v (Reports\Vitals::build() on the vitals tab, else null), $vitalsChart (SVG markup), $s (Reports\Security::build() on the security tab, else null), $securityActions, $securityFilters, $goalTypes, $sites,
-    $presets, $canManage, $canSecurity, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $evoTheme (?array).
+    $presets, $canManage, $canSecurity, $tab, $checks (?list), $notice (?array), $chart (SVG markup), $theme (Manager::theme()).
 --}}
 @php
     $num = static fn ($value): string => number_format((float) $value, 0, '.', ' ');
@@ -31,36 +31,46 @@
     $pageName = static fn (array $row): string => $row['path'] !== '' ? $row['path'] : '#' . $row['doc_id'];
 @endphp
 <!DOCTYPE html>
-@if($evoTheme)
-<html lang="en" class="evo-ui-page {{ $evoTheme['classes'] }}" data-theme="{{ $evoTheme['theme'] }}" data-theme-mode="{{ $evoTheme['mode'] }}">
+@if($theme['evoUi'])
+<html lang="en" class="evo-ui-page {{ $theme['classes'] }}" data-theme="{{ $theme['theme'] }}" data-theme-mode="{{ $theme['mode'] }}">
 @else
-<html lang="en">
+<html lang="en" class="{{ $theme['classes'] }}">
 @endif
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $t('module_name') }}</title>
-    @if($evoTheme)
-        <meta name="color-scheme" content="{{ $evoTheme['mode'] === 'dark' ? 'dark light' : 'light dark' }}">
+    @if($theme['evoUi'])
         @include('evo::partials.assets')
     @endif
     <style>
-        .aa{--aa-fg:#1f2937;--aa-muted:#6b7280;--aa-bg:#fff;--aa-card:#f8fafc;--aa-line:#e5e7eb;--aa-accent:#2563eb;--aa-accent2:#16a34a;--aa-up:#15803d;--aa-down:#b91c1c;--aa-warn:#b45309;
+        {{-- The colours follow the manager, never the system. The manager's switch changes an open page too: evo-ui's script
+             sets data-theme-mode, the core's own puts the class of the mode on html and body. --}}
+        :root{color-scheme:light}[data-theme-mode="dark"],.darkness{color-scheme:dark}
+        .aa{--aa-fg:#1f2937;--aa-muted:#6b7280;--aa-bg:#fff;--aa-card:#f8fafc;--aa-line:#e5e7eb;--aa-accent:#2563eb;--aa-fill:#2563eb;--aa-input:#fff;--aa-edge:#b6bfcb;--aa-hover:#e8eef7;--aa-accent2:#16a34a;--aa-up:#15803d;--aa-down:#b91c1c;--aa-warn:#b45309;
             font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--aa-fg);background:var(--aa-bg);padding:1rem 1.25rem;min-height:100vh;box-sizing:border-box}
-        @media (prefers-color-scheme: dark){.aa:not(.aa-light){--aa-fg:#e5e7eb;--aa-muted:#9ca3af;--aa-bg:#111827;--aa-card:#1f2937;--aa-line:#374151;--aa-accent:#60a5fa;--aa-accent2:#4ade80;--aa-up:#4ade80;--aa-down:#f87171;--aa-warn:#fbbf24}}
-        .evo-ui .aa{--aa-fg:var(--evo-ui-fg,#1f2937);--aa-bg:var(--evo-ui-bg,#fff)}
+        [data-theme-mode="dark"] .aa,.darkness .aa{--aa-fg:var(--evo-ui-text,#e4e6ea);--aa-muted:#a9b0bb;--aa-bg:var(--evo-ui-bg,#212328);--aa-card:var(--evo-ui-surface,#2a2e36);--aa-line:var(--evo-ui-border,#414449);--aa-accent:#7db5fb;--aa-input:#353a44;--aa-edge:#666e7c;--aa-hover:#434954;--aa-accent2:#4ade80;--aa-up:#4ade80;--aa-down:#fca5a5;--aa-warn:#fbbf24}
         .aa *{box-sizing:border-box}
-        .aa a{color:var(--aa-accent)}
+        .aa a{color:var(--aa-accent);text-decoration:none}
+        .aa a:hover{text-decoration:underline}
+        .aa a:focus-visible,.aa button:focus-visible,.aa input:focus-visible,.aa select:focus-visible,.aa summary:focus-visible{outline:2px solid var(--aa-accent);outline-offset:1px}
         .aa h1{font-size:1.35rem;margin:0}
         .aa h2{font-size:1rem;margin:0 0 .5rem}
         .aa-head{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:center;margin-bottom:1rem}
-        .aa-tabs{display:flex;gap:.25rem}
-        .aa-tabs a,.aa-presets a{padding:.3rem .65rem;border-radius:.35rem;text-decoration:none;border:1px solid var(--aa-line)}
-        .aa-tabs a.on,.aa-presets a.on{background:var(--aa-accent);color:#fff;border-color:var(--aa-accent)}
+        .aa-tabs{display:flex;flex-wrap:wrap;gap:.25rem}
+        .aa-tabs a,.aa-presets a{padding:.3rem .65rem;border-radius:.35rem;text-decoration:none;color:var(--aa-fg);background:var(--aa-input);border:1px solid var(--aa-edge)}
+        .aa-tabs a:hover,.aa-presets a:hover{background:var(--aa-hover);text-decoration:none}
+        .aa-tabs a.on,.aa-presets a.on,.aa button[type=submit]{background:var(--aa-fill);color:#fff;border-color:var(--aa-fill)}
         .aa-bar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;margin-bottom:1rem}
-        .aa-presets{display:flex;gap:.25rem}
-        .aa input,.aa select,.aa button{font:inherit;color:inherit;background:var(--aa-bg);border:1px solid var(--aa-line);border-radius:.35rem;padding:.25rem .5rem}
+        .aa-presets{display:flex;flex-wrap:wrap;gap:.25rem;align-items:center}
+        .aa input,.aa select,.aa button{font:inherit;color:var(--aa-fg);background:var(--aa-input);border:1px solid var(--aa-edge);border-radius:.35rem;padding:.3rem .6rem}
+        .aa input::placeholder{color:var(--aa-muted);opacity:1}
         .aa button{cursor:pointer}
+        .aa button:hover{background:var(--aa-hover)}
+        .aa button[type=submit]:hover{background:var(--aa-fill);filter:brightness(1.12)}
+        .aa .aa-inline button,.aa .aa-inline button:hover{padding:0 .4rem;color:var(--aa-down);background:none;border-color:transparent;filter:none}
+        .aa .aa-inline button:hover{border-color:var(--aa-down)}
+        .aa summary{cursor:pointer;color:var(--aa-accent)}
         .aa-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;margin-bottom:1rem}
         .aa-card{background:var(--aa-card);border:1px solid var(--aa-line);border-radius:.5rem;padding:.75rem 1rem}
         .aa>.aa-card+.aa-card{margin-top:.75rem}
@@ -96,14 +106,14 @@
         .aa-row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
     </style>
 </head>
-@if($evoTheme)
-<body class="evo-ui-page {{ $evoTheme['classes'] }}" data-theme="{{ $evoTheme['theme'] }}" data-theme-mode="{{ $evoTheme['mode'] }}">
-<div class="evo-ui {{ $evoTheme['classes'] }}" data-evo-ui-root data-theme="{{ $evoTheme['theme'] }}" data-theme-mode="{{ $evoTheme['mode'] }}">
+@if($theme['evoUi'])
+<body class="evo-ui-page {{ $theme['classes'] }}" data-theme="{{ $theme['theme'] }}" data-theme-mode="{{ $theme['mode'] }}">
+<div class="evo-ui {{ $theme['classes'] }}" data-evo-ui-root data-theme="{{ $theme['theme'] }}" data-theme-mode="{{ $theme['mode'] }}">
 @else
-<body style="margin:0">
+<body class="{{ $theme['classes'] }}" style="margin:0">
 <div>
 @endif
-<div class="aa{{ $evoTheme && $evoTheme['mode'] !== 'dark' ? ' aa-light' : '' }}" id="aa">
+<div class="aa" id="aa">
     <header class="aa-head">
         <h1>{{ $t('module_name') }}</h1>
         <nav class="aa-tabs">
@@ -339,13 +349,13 @@ return [
             </a>
         @endforeach
     </section>
-    <p class="aa-muted">
-        {{ $t('vitals_device') }}:
+    <p class="aa-presets">
+        <span class="aa-muted">{{ $t('vitals_device') }}:</span>
         <a href="{{ $vLink(['device' => null]) }}" class="{{ $v['device'] === '' ? 'on' : '' }}">{{ $t('vitals_all_devices') }}</a>
         @foreach(\Elcreator\aAnalytics\Reports\Vitals::DEVICES as $device)
-            · <a href="{{ $vLink(['device' => $device]) }}">{{ $v['device'] === $device ? '[' . $device . ']' : $device }}</a>
+            <a href="{{ $vLink(['device' => $device]) }}" class="{{ $v['device'] === $device ? 'on' : '' }}">{{ $device }}</a>
         @endforeach
-        @if($v['clamped']) · {{ $t('vitals_clamped', ['from' => $v['from']]) }}@endif
+        @if($v['clamped'])<span class="aa-muted">{{ $t('vitals_clamped', ['from' => $v['from']]) }}</span>@endif
     </p>
     <section class="aa-card">
         {!! $vitalsChart !!}

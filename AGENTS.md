@@ -97,7 +97,7 @@ ci/                          CMS build pipeline copied from aMount/aCloudflare (
                              router env prefix, compose name/image/port differ, compose-evo.sh --with); joint stand
                              compose.joint.yaml + joint.sh (with ../aCloudflare); .github/ workflows + docker
 skills/aanalytics/SKILL.md   the agent skill (format of the sibling packages' skills)
-tests/                       Pest, in-memory SQLite built by the package's real migrations; stubs/ (TwoFactor, Mcp, SApi)
+tests/                       Pest, in-memory SQLite built by the package's real migrations; stubs/ (TwoFactor, Mcp, SApi, EvoUi)
 ```
 
 Planned directory `Gateway` is created by the card that first puts code in it. Do not add empty namespaces.
@@ -339,6 +339,10 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
   the permission first, then `Http\Csrf` (`$_SESSION['_token']`, `_token` field or `X-CSRF-TOKEN`), and answer 303
   back to the page (JSON when the client wants JSON). The `site` parameter is accepted only when that key has rollups.
   URLs come from the request path (`/manager/modules/<md5('aAnalytics')>`), never hardcoded.
+- **Page colours**: only through the `--aa-*` variables of `page.blade.php` (light values, dark ones under
+  `[data-theme-mode="dark"]` from evo-ui's script or the core's `.darkness` class); white text only on `--aa-fill` or a status pill. The mode is `Manager::theme()`:
+  evo-ui's theme (on 3.5 its default is dark), else dark only for the core's `darkness`; never `prefers-color-scheme`.
+  evo-ui has `--evo-ui-text/-bg/-surface/-border`, no `--evo-ui-fg`; an unknown name falls back silently (a test lists them).
 - **Dashboard widget**: the core unserializes each listener's answer and replaces its widgets with the merge, so
   `DashboardWidget::handle()` returns `serialize($p['widgets'] + ours)` or null (no permission, any error), never
   another string. The body goes through `parseText()`: every value through `Support\Manager::escape()` (core
