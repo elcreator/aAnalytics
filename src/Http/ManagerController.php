@@ -47,7 +47,7 @@ final class ManagerController
         $t = static fn (string $key, array $replace = []): string => Lang::get($key, $replace);
 
         if (!self::may(Permissions::VIEW)) {
-            return $this->render('aAnalytics::denied', ['t' => $t], 403);
+            return $this->render('aAnalytics::denied', ['t' => $t, 'theme' => Manager::theme()], 403);
         }
 
         $manage = self::may(Permissions::MANAGE);
@@ -123,7 +123,7 @@ final class ManagerController
                 ['aa-views' => Lang::get('kpi_views'), 'aa-visitors' => Lang::get('kpi_visitors')],
                 Lang::get('chart_title'),
             ),
-            'evoTheme' => Manager::evoTheme(),
+            'theme' => Manager::theme(),
         ]);
     }
 
