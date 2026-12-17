@@ -50,7 +50,7 @@ src/Http/ScriptController    GET script_path (`/assets/e.js`) and vitals.script_
                              per file, a year with the current `?v=`, else 1 h
 src/Http/routes.php          manager module routes: GET / (page), /overview.json, /content.json, /goals.json, /vitals.json, /bots.json,
                              /security.json, /security.csv, /export, /doctor; POST /annotations, /annotations/{id}/delete, /goals,
-                             /goals/{id}/delete, /security/action
+                             /goals/{id}/delete, /partitions, /security/action
 src/Http/ManagerController   the module; Csrf (session `_token`, checked again on every POST); DashboardWidget
                              (OnManagerWelcomeHome); DocumentPanel (OnDocFormRender tab)
 src/Contract/                Signals (`aanalytics.signals`, contract v1), Edge (soft accessor of `acloudflare.edge`),
@@ -67,7 +67,9 @@ src/Reports/                 Period (validated day ranges + previous), Overview 
                              DocumentStats (the document tab's data), BotTraffic (the Bots tab, edgeStats()), Security
                              (the Security tab: feed, actors, timeline, CSV), Vitals (the Vitals tab: raw-pooled p75,
                              rollup trend, worst pages, images slowing pages + cfImage / aIMage actions)
-src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`)
+src/Retention/               Pruner, Partitions (MySQL DDL builders + executor), Eraser, PruneJob (`prune`),
+                             PartitionJob (`partitions`, the doctor's button = `aa:partitions --init`), Converter (tables
+                             with rows: batched copy, RENAME swap, catch-up)
 src/Rollup/                  Pageviews (the one pageview filter), Day (one site-day from scratch), Runner (watermark
                              -> dirty days -> replace), RollupJob (`rollup`)
 src/Security/                Sensors (inline, in the flush: probe_path, not_found, payload, header_anomaly, referrer_spam,
@@ -299,6 +301,10 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
   (`aa_signals`, `aa_actor_evidence`, and `aa_actors` by `last_seen` unless an edge action with a future
   `status_until` or without expiry still runs) use `retention.security_days`; `aa_beacons` keeps 2 days. Partitions are
   dropped only where they exist; a batched DELETE by key always follows.
+- **Converting a table with rows** never uses a plain `ALTER ... PARTITION BY` (it held every insert for 2 minutes on
+  1.25M rows): `Retention\Converter` copies into `<table>_new`, swaps by RENAME, then carries over late rows and changed
+  columns from `<table>_old` (a new column that is UPDATEd on a raw table must be added to `Converter::finish()`).
+  Covered by `PartitionsMysqlTest`, which needs `AANALYTICS_TEST_MYSQL=host;database;user;password` and is skipped otherwise.
 - **Binary columns.** `binary(name, 8, true)` gives BINARY(8) on MySQL and BLOB on SQLite. IPs are
   `inet_pton()`-packed VARBINARY(16). Packed IPs appear only in `aa_signals` (a test enforces no `ip` column elsewhere); `aa_actors.key` and
   `aa_bot_checks.actor_key` hold IPs as hex, so both are security data (pruned or to be pruned like `aa_signals`).
@@ -329,7 +335,7 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
   `response()` helpers). Reading needs `aanalytics`; annotations, goals, security actions, the security CSV (raw IPs), raw exports and the doctor need
   `aanalytics_manage`.
   `ManagerController::base()` strips a fixed list of route suffixes: add every new route to it; `answer()` keeps `tab`
-  (content, goals, bots, security; plus `actor` on security) and `notice()` is a whitelist. POSTs check
+  (content, goals, vitals, bots, security, doctor; plus `actor` on security) and `notice()` is a whitelist. POSTs check
   the permission first, then `Http\Csrf` (`$_SESSION['_token']`, `_token` field or `X-CSRF-TOKEN`), and answer 303
   back to the page (JSON when the client wants JSON). The `site` parameter is accepted only when that key has rollups.
   URLs come from the request path (`/manager/modules/<md5('aAnalytics')>`), never hardcoded.
@@ -338,7 +344,9 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
   another string. The body goes through `parseText()`: every value through `Support\Manager::escape()` (core
   `escape_html_and_tags()` from 3.5.8, same entities otherwise) and no `[`, `{` or script in the markup.
 - **Doctor** never writes: the salt check reads `aa_salts` (`Salt::current()` would create the row); the collector
-  probe posts a body that fails the schema (400) with the site's own Origin. The client IP check judges the manager's
+  probe posts a body that fails the schema (400) with the site's own Origin. `Probe` verifies TLS and repeats a request
+  with `verify => false` only on a certificate errno (a server behind Cloudflare sees the origin's own certificate); the
+  verdict stays, ok becomes info with a note. A redirected script is a warning, not a failure. The client IP check judges the manager's
   own request (page only); the `EVO_SITE_URL` check is CLI only (a page always has its host). Scheduler thresholds
   follow the core's `SchedulerHealthService` (90/180 s).
 - **Contract with aCloudflare** (`src/Contract`): `aanalytics.signals` is bound in `register()` (not when disabled);

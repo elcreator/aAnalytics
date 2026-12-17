@@ -9,7 +9,7 @@ use Illuminate\Console\Command;
 
 /**
  * Keeps daily partitions of the raw tables ready on MySQL/MariaDB. Scheduled daily; converts
- * only empty tables unless `--init` is given (converting rewrites the table).
+ * only empty tables unless `--init` is given (converting copies every row, see Converter).
  */
 final class PartitionsCommand extends Command
 {
@@ -17,7 +17,7 @@ final class PartitionsCommand extends Command
 
     public const CRON = '15 3 * * *';
 
-    protected $signature = 'aa:partitions {--init : Also partition tables that already hold rows (rewrites them)}';
+    protected $signature = 'aa:partitions {--init : Also partition tables that already hold rows (copies them)}';
 
     protected $description = 'Maintain daily partitions of the aAnalytics raw tables (MySQL/MariaDB)';
 
@@ -36,6 +36,7 @@ final class PartitionsCommand extends Command
                 'created' => 'partitions_created',
                 'extended' => 'partitions_extended',
                 'skipped' => 'partitions_skipped',
+                'busy' => 'partitions_busy',
                 default => 'partitions_current',
             };
 

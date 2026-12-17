@@ -10,6 +10,9 @@ Signals become scores with evidence; what happens next is `security.mode`:
 | `suggest` | the Security tab proposes challenges and blocks from the scores; only what a manager does there is enforced |
 | `auto` | actors whose score reaches `security.states` are challenged (50) or blocked (100) automatically, at most `security.auto` per state and hour; every action expires (`security.ttl`) |
 
+The mode is set in `core/custom/config/cms/settings/aAnalytics.php` (`'security' => ['mode' => 'suggest']`; clear the site
+cache afterwards). The Security tab explains the modes under **Modes and how to switch**.
+
 Enforcement goes through the responders: `local` (a compiled PHP list checked on front-end pages, the collector and
 logins: `403`, or `429` with `Retry-After`; signed-in managers are never stopped on the front end), `challenge` (a
 challenged IP must pass aCloudflare's Turnstile, the core captcha or proof of work to log in), `edge` (aCloudflare

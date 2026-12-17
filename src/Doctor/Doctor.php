@@ -193,6 +193,11 @@ final class Doctor
     {
         $result = Probe::collector();
 
+        return self::noteCertificate($result, self::judgeCollector($result));
+    }
+
+    private static function judgeCollector(?array $result): array
+    {
         if ($result === null) {
             return [self::WARN, Lang::get('doctor_site_url_unknown')];
         }
@@ -226,6 +231,23 @@ final class Doctor
     {
         $result = Probe::script();
 
+        return self::noteCertificate($result, self::judgeScript($result));
+    }
+
+    /** The verdict stands; an unverified certificate only adds a note, and turns ok into info. */
+    private static function noteCertificate(?array $result, array $verdict): array
+    {
+        if (!isset($result['unverified'])) {
+            return $verdict;
+        }
+
+        [$status, $message] = $verdict;
+
+        return [$status === self::OK ? self::INFO : $status, $message . ' ' . Lang::get('doctor_certificate', ['error' => $result['unverified']])];
+    }
+
+    private static function judgeScript(?array $result): array
+    {
         if ($result === null) {
             return [self::WARN, Lang::get('doctor_site_url_unknown')];
         }
@@ -238,6 +260,11 @@ final class Doctor
 
         if (isset($result['headers']['set-cookie'])) {
             return [self::FAIL, Lang::get('doctor_script_cookie', $replace)];
+        }
+
+        // Browsers follow it, so the beacon still loads, with one more uncached request per page.
+        if ($result['status'] >= 300 && $result['status'] < 400 && ($result['headers']['location'] ?? '') !== '') {
+            return [self::WARN, Lang::get('doctor_script_redirected', $replace + ['location' => $result['headers']['location']])];
         }
 
         if ($result['status'] !== 200 || !str_contains(strtolower($result['headers']['content-type'] ?? ''), 'javascript')) {

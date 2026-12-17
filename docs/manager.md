@@ -28,6 +28,10 @@ request is seen with its real IP rather than a Cloudflare or proxy address (page
 whether the core's `track_visitors` or `OnLogPageHit` plugins are still on (aAnalytics uses neither). `aa:doctor` exits
 with 1 when a check fails.
 
+A server behind Cloudflare may reach itself directly and be shown the origin's own certificate, which PHP refuses. The
+doctor then repeats the request without verifying the certificate and says so. On MySQL/MariaDB the partitions check has
+a **Partition the tables** button, see [Rollups and retention](rollups-and-retention.md).
+
 ## Exports
 
 Every report tab has an **Export** line: pages, sources, channels, campaigns, devices, countries, events, goals,

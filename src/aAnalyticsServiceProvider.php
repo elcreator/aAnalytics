@@ -31,6 +31,7 @@ use Elcreator\aAnalytics\Queue\Jobs;
 use Elcreator\aAnalytics\Queue\STaskQueue;
 use Elcreator\aAnalytics\Queue\SystemQueue;
 use Elcreator\aAnalytics\Queue\SystemTaskHandler;
+use Elcreator\aAnalytics\Retention\PartitionJob;
 use Elcreator\aAnalytics\Retention\PruneJob;
 use Elcreator\aAnalytics\Rollup\RollupJob;
 use Elcreator\aAnalytics\Security\Challenge;
@@ -127,7 +128,7 @@ class aAnalyticsServiceProvider extends ServiceProvider
     /** Before any boot: a worker resolves and runs a queued job without booting the module. */
     protected function registerJobs(): void
     {
-        foreach ([RollupJob::NAME => RollupJob::class, PruneJob::NAME => PruneJob::class, VerifyJob::NAME => VerifyJob::class, ScoreJob::NAME => ScoreJob::class] as $name => $class) {
+        foreach ([RollupJob::NAME => RollupJob::class, PruneJob::NAME => PruneJob::class, PartitionJob::NAME => PartitionJob::class, VerifyJob::NAME => VerifyJob::class, ScoreJob::NAME => ScoreJob::class] as $name => $class) {
             if (!Jobs::has($name)) {
                 Jobs::register($name, $class);
             }

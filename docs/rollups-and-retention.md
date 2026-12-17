@@ -7,7 +7,7 @@ The scheduler runs these through the same `schedule:run` cron line:
 | Command | When | What |
 |---|---|---|
 | `aa:rollup` | every 5 minutes | Recomputes the daily rollups for the days that changed. Running it twice changes nothing. |
-| `aa:partitions` | daily, 03:15 | MySQL/MariaDB only: keeps daily partitions of the raw tables ready. Converts only empty tables; `--init` converts tables that already hold rows (this rewrites them). |
+| `aa:partitions` | daily, 03:15 | MySQL/MariaDB only: keeps daily partitions of the raw tables ready. Converts only empty tables; `--init` converts tables that already hold rows one after another: rows are copied in batches into a partitioned copy while the site keeps recording, then the tables are swapped. It needs disk space for a copy of the largest table. The Doctor tab's **Partition the tables** button queues the same as a background task (shown while the task worker runs). |
 | `aa:prune` | daily, 03:30 | Rolls up, then removes raw rows past `retention.raw_days` (default 60) and security rows past `retention.security_days` (default 14). Drops partitions where they exist, otherwise deletes in batches. Rollups are kept. |
 | `aa:report` | daily, 03:50 | Dispatches yesterday's `aAnalytics.PageStats` and `aAnalytics.NotFoundReport` events for other packages, once per day (`--day=Y-m-d`, `--force`). |
 | `aa:verify-bots` | every 10 minutes | Checks crawlers that claim to be Googlebot, Bingbot, Applebot and the like by reverse DNS plus forward confirmation (`--limit=N` IPs per run); results are reused per IP for `bots.verify_days`. A failed check marks the hits as an impersonator and raises a `bot_impersonation` signal. |

@@ -5,6 +5,7 @@ namespace Elcreator\aAnalytics\Http;
 use Elcreator\aAnalytics\Doctor\Doctor;
 use Elcreator\aAnalytics\Export\Exporter;
 use Elcreator\aAnalytics\Goals\Goals;
+use Elcreator\aAnalytics\Queue\Dispatcher;
 use Elcreator\aAnalytics\Reports\Annotations;
 use Elcreator\aAnalytics\Reports\BotTraffic;
 use Elcreator\aAnalytics\Reports\Chart;
@@ -15,6 +16,7 @@ use Elcreator\aAnalytics\Reports\Period;
 use Elcreator\aAnalytics\Reports\Query;
 use Elcreator\aAnalytics\Reports\Security;
 use Elcreator\aAnalytics\Reports\Vitals;
+use Elcreator\aAnalytics\Retention\PartitionJob;
 use Elcreator\aAnalytics\Security\Responder;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Documents;
@@ -33,7 +35,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * The manager module. One server-rendered page (works without evo-ui and without JavaScript);
  * state changes are plain POST forms with the CSRF token, answered by a 303 back to the page.
  * Reading (overview, content, goals, vitals, bots) needs `aanalytics`; the security tab (actors, raw IPs, evidence)
- * needs `aanalytics_security` too; annotations, goals, security actions and the doctor need `aanalytics_manage`,
+ * needs `aanalytics_security` too; annotations, goals, security actions, partitioning and the doctor need `aanalytics_manage`,
  * the actors exports both `aanalytics_security` and `aanalytics_manage`.
  *
  * Never `response()` or `view()`: the CMS helpers need a booted container.
@@ -362,6 +364,22 @@ final class ManagerController
         return new JsonResponse(['ok' => true, 'status' => Doctor::worst($checks), 'checks' => $checks]);
     }
 
+    /** The doctor's "partition the tables" button: queued, because a table with rows is rewritten. */
+    public function partition(Request $request): BaseResponse
+    {
+        if ($refusal = self::refuse($request)) {
+            return $refusal;
+        }
+
+        try {
+            $id = Dispatcher::dispatch(PartitionJob::NAME);
+        } catch (\Throwable) {
+            return self::answer($request, ['ok' => false, 'error' => 'queue', 'message' => Lang::get('partitions_not_queued')], 503, 'partitions_not_queued');
+        }
+
+        return self::answer($request, ['ok' => true, 'id' => $id], 202, 'partitions_queued');
+    }
+
     public function storeAnnotation(Request $request): BaseResponse
     {
         if ($refusal = self::refuse($request)) {
@@ -417,7 +435,7 @@ final class ManagerController
             'from' => self::text($request, 'from'),
             'to' => self::text($request, 'to'),
             'site' => self::text($request, 'site'),
-            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals', 'vitals', 'bots', 'security'], true) ? self::text($request, 'tab') : null,
+            'tab' => in_array(self::text($request, 'tab'), ['content', 'goals', 'vitals', 'bots', 'security', 'doctor'], true) ? self::text($request, 'tab') : null,
             'actor' => self::text($request, 'tab') === 'security' ? self::text($request, 'actor') : null,
             'notice' => $notice,
         ], static fn ($value) => $value !== null && $value !== '');
@@ -447,7 +465,7 @@ final class ManagerController
     private static function notice(Request $request): ?array
     {
         $notice = self::text($request, 'notice');
-        $known = ['annotation_added' => 'ok', 'annotation_deleted' => 'ok', 'annotation_invalid' => 'error', 'annotation_missing' => 'error', 'goal_added' => 'ok', 'goal_deleted' => 'ok', 'goal_invalid' => 'error', 'goal_missing' => 'error', 'security_done' => 'ok', 'security_invalid' => 'error'];
+        $known = ['annotation_added' => 'ok', 'annotation_deleted' => 'ok', 'annotation_invalid' => 'error', 'annotation_missing' => 'error', 'goal_added' => 'ok', 'goal_deleted' => 'ok', 'goal_invalid' => 'error', 'goal_missing' => 'error', 'security_done' => 'ok', 'security_invalid' => 'error', 'partitions_queued' => 'ok', 'partitions_not_queued' => 'error'];
 
         return $notice !== null && isset($known[$notice]) ? ['kind' => $known[$notice], 'text' => Lang::get($notice)] : null;
     }
@@ -468,7 +486,7 @@ final class ManagerController
     {
         $path = rtrim($request->getBaseUrl() . $request->getPathInfo(), '/');
 
-        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|vitals\.json|bots\.json|security\.json|security\.csv|security/action|export|doctor)$#', '', $path);
+        return (string) preg_replace('#/(?:(?:annotations|goals)(?:/[^/]+/delete)?|overview\.json|content\.json|goals\.json|vitals\.json|bots\.json|security\.json|security\.csv|security/action|partitions|export|doctor)$#', '', $path);
     }
 
     private static function may(string $permission): bool

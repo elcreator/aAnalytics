@@ -63,6 +63,7 @@
         .aa button{cursor:pointer}
         .aa-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;margin-bottom:1rem}
         .aa-card{background:var(--aa-card);border:1px solid var(--aa-line);border-radius:.5rem;padding:.75rem 1rem}
+        .aa>.aa-card+.aa-card{margin-top:.75rem}
         .aa-kpi .v{font-size:1.6rem;font-weight:600}
         .aa-kpi .l,.aa-muted{color:var(--aa-muted);font-size:.85rem}
         .aa-up{color:var(--aa-up)}.aa-down{color:var(--aa-down)}
@@ -88,6 +89,10 @@
         .aa-status{display:inline-block;min-width:3.2rem;text-align:center;border-radius:.25rem;padding:0 .35rem;font-size:.75rem;font-weight:600;text-transform:uppercase;color:#fff}
         .aa-status.ok{background:#15803d}.aa-status.info{background:#475569}.aa-status.warn{background:#b45309}.aa-status.fail{background:#b91c1c}
         .aa-inline{display:inline}
+        .aa-modal{max-width:min(40rem,calc(100vw - 2rem));max-height:85vh;overflow:auto;margin:auto;padding:1rem 1.25rem;color:var(--aa-fg);background:var(--aa-bg);border:1px solid var(--aa-line);border-radius:.5rem}
+        .aa-modal::backdrop{background:rgba(0,0,0,.45)}
+        .aa-modal dt{font-weight:600;margin-top:.75rem}.aa-modal dd{margin:.15rem 0 0}
+        .aa-modal pre{padding:.5rem .75rem;overflow:auto;background:var(--aa-card);border:1px solid var(--aa-line);border-radius:.35rem}
         .aa-row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
     </style>
 </head>
@@ -121,6 +126,7 @@
     @endif
 
 @if($tab === 'doctor')
+    @php $queueReady = in_array('queue:ok', array_map(static fn (array $check): string => $check['id'] . ':' . $check['status'], $checks), true); @endphp
     <section class="aa-card">
         <h2>{{ $t('doctor_title') }}</h2>
         <table>
@@ -129,7 +135,18 @@
                 <tr>
                     <td style="width:5rem"><span class="aa-status {{ $check['status'] }}">{{ $t('status_' . $check['status']) }}</span></td>
                     <td style="width:9rem">{{ $t('check_' . $check['id']) }}</td>
-                    <td>{{ $check['message'] }}</td>
+                    <td>{{ $check['message'] }}
+                        @if($check['id'] === 'partitions' && $check['status'] === 'warn' && !$queueReady)
+                            <div class="aa-muted">{{ $t('partitions_no_worker') }}</div>
+                        @elseif($check['id'] === 'partitions' && $check['status'] === 'warn')
+                            <form method="post" action="{{ $baseUrl }}/partitions" class="aa-row" style="margin-top:.35rem">
+                                <input type="hidden" name="_token" value="{{ $csrfToken }}">
+                                <input type="hidden" name="tab" value="doctor">
+                                <button type="submit">{{ $t('partitions_button') }}</button>
+                                <span class="aa-muted">{{ $t('partitions_button_hint') }}</span>
+                            </form>
+                        @endif
+                    </td>
                 </tr>
             @endforeach
             </tbody>
@@ -142,11 +159,33 @@
         $stateClass = static fn (string $state): string => ['block' => 'fail', 'challenge' => 'warn', 'allow' => 'ok'][$state] ?? 'info';
     @endphp
     <section class="aa-kpis">
-        <div class="aa-card aa-kpi"><div class="l">{{ $t('security_mode') }}</div><div class="v">{{ $t('security_mode_' . $s['mode']) }}</div><div class="aa-muted">{{ $t('security_mode_' . $s['mode'] . '_hint') }}</div></div>
+        <div class="aa-card aa-kpi"><div class="l">{{ $t('security_mode') }}</div><div class="v">{{ $t('security_mode_' . $s['mode']) }}</div><div class="aa-muted">{{ $t('security_mode_' . $s['mode'] . '_hint') }}</div><button type="button" popovertarget="aa-modes" style="margin-top:.5rem">{{ $t('security_modes_button') }}</button></div>
         <div class="aa-card aa-kpi"><div class="l">{{ $t('security_blocked') }}</div><div class="v">{{ $num($s['counts']['block']) }}</div><div class="aa-muted">{{ $t('security_threshold', ['score' => $s['thresholds']['block']]) }}</div></div>
         <div class="aa-card aa-kpi"><div class="l">{{ $t('security_challenged') }}</div><div class="v">{{ $num($s['counts']['challenge']) }}</div><div class="aa-muted">{{ $t('security_threshold', ['score' => $s['thresholds']['challenge']]) }}</div></div>
         <div class="aa-card aa-kpi"><div class="l">{{ $t('security_suggested') }}</div><div class="v">{{ $num($s['counts']['suggested']) }}</div><div class="aa-muted">{{ $t('security_suggested_hint') }}</div></div>
     </section>
+
+    {{-- A native popover: opens as a dialog without any JavaScript. --}}
+    <div id="aa-modes" class="aa-modal" popover role="dialog" aria-labelledby="aa-modes-title">
+        <h2 id="aa-modes-title">{{ $t('security_modes_title') }}</h2>
+        <dl>
+            @foreach(\Elcreator\aAnalytics\Support\Config::SECURITY_MODES as $mode)
+                <dt>{{ $t('security_mode_' . $mode) }} <code class="aa-muted" style="font-weight:400">'{{ $mode }}'</code>@if($mode === $s['mode']) <span class="aa-status ok">{{ $t('security_modes_current') }}</span>@endif</dt>
+                <dd>{{ $t('security_mode_' . $mode . '_about', ['challenge' => $s['thresholds']['challenge'], 'block' => $s['thresholds']['block']]) }}</dd>
+            @endforeach
+        </dl>
+        <h2 style="margin-top:1rem">{{ $t('security_modes_how') }}</h2>
+        <p>{{ $t('security_modes_file') }}</p>
+        <pre><code>&lt;?php
+
+return [
+    'security' =&gt; [
+        'mode' =&gt; '{{ $s['mode'] === 'observe' ? 'suggest' : 'observe' }}',
+    ],
+];</code></pre>
+        <p class="aa-muted">{{ $t('security_modes_after') }}</p>
+        <button type="button" popovertarget="aa-modes" popovertargetaction="hide">{{ $t('close') }}</button>
+    </div>
 
     @if($s['actor'] !== null)
         @php $a = $s['actor']; @endphp

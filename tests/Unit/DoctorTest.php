@@ -7,6 +7,7 @@ use Elcreator\aAnalytics\Http\CollectController;
 use Elcreator\aAnalytics\Support\Salt;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
@@ -214,6 +215,60 @@ it('warns when the site cannot be reached or its URL is unknown', function () {
     AanalyticsTestCore::$config = [];
 
     expect(aanalyticsDoctor(null, false, true)['script']['status'])->toBe('warn');
+});
+
+/** What Guzzle throws when cURL refuses the certificate. */
+function aanalyticsCertificateError(string $method, string $path): RequestException
+{
+    return new RequestException('cURL error 60: SSL certificate problem', new PsrRequest($method, 'https://example.test' . $path), null, null, [
+        'errno' => 60, 'error' => 'SSL certificate problem: unable to get local issuer certificate',
+    ]);
+}
+
+it('asks again without verification when only the certificate is refused, and says so', function () {
+    $history = [];
+    aanalyticsProbeAnswers([
+        aanalyticsCertificateError('POST', '/_e'),
+        new PsrResponse(400, ['Cache-Control' => 'no-store']),
+        aanalyticsCertificateError('GET', '/assets/e.js'),
+        new PsrResponse(404),
+    ], $history);
+
+    $checks = aanalyticsDoctor(null, false, true);
+
+    expect($checks['collector']['status'])->toBe('info')
+        ->and($checks['collector']['message'])->toContain('answers 400')->toContain('unable to get local issuer certificate')->toContain('curl.cainfo')
+        // A failed answer stays failed.
+        ->and($checks['script']['status'])->toBe('fail')
+        ->and(array_map(static fn ($sent) => $sent['options']['verify'] ?? true, $history))->toBe([true, false, true, false])
+        ->and($history[1]['options']['allow_redirects'])->toBeFalse()
+        ->and($history[1]['request']->getHeaderLine('Origin'))->toBe('https://example.test');
+});
+
+it('never drops verification for another error, and reports a retry that fails too', function () {
+    $history = [];
+    aanalyticsProbeAnswers([
+        new RequestException('cURL error 35', new PsrRequest('POST', 'https://example.test/_e'), null, null, ['errno' => 35, 'error' => 'handshake failure']),
+        aanalyticsCertificateError('GET', '/assets/e.js'),
+        new ConnectException('refused', new PsrRequest('GET', 'https://example.test/assets/e.js')),
+    ], $history);
+
+    $checks = aanalyticsDoctor(null, false, true);
+
+    expect($history)->toHaveCount(3)
+        ->and($checks['collector']['status'])->toBe('warn')
+        ->and($checks['script']['status'])->toBe('warn')
+        ->and($checks['script']['message'])->toContain('refused');
+});
+
+it('names the target when something redirects the script', function () {
+    aanalyticsProbeAnswers([
+        new PsrResponse(400, ['Cache-Control' => 'no-store']),
+        new PsrResponse(301, ['Location' => 'https://example.test/assets/e.js/', 'Content-Type' => 'text/html']),
+    ]);
+
+    expect(aanalyticsDoctor(null, false, true)['script'])->status->toBe('warn')
+        ->message->toContain('https://example.test/assets/e.js/')->not->toContain('Apache');
 });
 
 it('makes the collector answer the probe body with 400 and no cookie', function () {

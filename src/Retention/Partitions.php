@@ -15,8 +15,9 @@ use Illuminate\Support\Facades\DB;
  * converted, also holds everything older. `pmax` (MAXVALUE) catches rows past the last day.
  * A partition `pX` can be dropped once X is before the prune cutoff.
  *
- * Converting a table that already has rows rewrites it, so the scheduled run converts only
- * empty tables; `aa:partitions --init` converts the rest on purpose.
+ * Converting a table that already has rows copies all of them ({@see Converter}), so the
+ * scheduled run converts only empty tables; `aa:partitions --init` and the doctor's button
+ * convert the rest on purpose.
  */
 final class Partitions
 {
@@ -54,19 +55,24 @@ final class Partitions
     /**
      * Partition a table or add the days up to today + AHEAD.
      *
-     * @return string what happened: unsupported | skipped (has rows, no --init) | created | extended | current
+     * @param (callable(int): void)|null $progress percent of a conversion
+     * @return string what happened: unsupported | skipped (has rows, no --init) | created | extended | current | busy
      */
-    public static function ensure(string $table, string $today, bool $init = false): string
+    public static function ensure(string $table, string $today, bool $init = false, ?callable $progress = null): string
     {
         if (!self::supported()) {
             return 'unsupported';
         }
 
+        Converter::recover($table);
+
         $through = self::shift($today, self::AHEAD);
         $names = self::names($table);
 
         if ($names === []) {
-            if (!$init && DB::table($table)->exists()) {
+            $empty = !DB::table($table)->exists();
+
+            if (!$init && !$empty) {
                 return 'skipped';
             }
 
@@ -74,6 +80,11 @@ final class Partitions
             $start = $oldest !== null ? min($today, substr((string) $oldest, 0, 10)) : $today;
             // Older rows share the first partition: MySQL allows 8192 partitions per table.
             $start = max($start, self::shift($today, -Config::rawRetentionDays()));
+
+            if (!$empty) {
+                return Converter::convert($table, $start, $through, $progress);
+            }
+
             DB::statement(self::createSql(DB::getTablePrefix() . $table, $start, $through));
 
             return 'created';

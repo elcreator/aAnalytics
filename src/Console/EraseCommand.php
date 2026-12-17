@@ -2,6 +2,7 @@
 
 namespace Elcreator\aAnalytics\Console;
 
+use Elcreator\aAnalytics\Retention\Converter;
 use Elcreator\aAnalytics\Retention\Eraser;
 use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Lang;
@@ -28,6 +29,13 @@ final class EraseCommand extends Command
 
         if (Eraser::parse($visitor) === null) {
             $this->error(Lang::get('erase_invalid'));
+
+            return self::FAILURE;
+        }
+
+        // Mid-conversion the rows exist twice, and the other copy would bring the visitor back.
+        if (Converter::pending('aa_hits') || Converter::pending('aa_events')) {
+            $this->error(Lang::get('erase_partitioning'));
 
             return self::FAILURE;
         }
