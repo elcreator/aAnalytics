@@ -21,4 +21,5 @@ Route::post('/annotations', [ManagerController::class, 'storeAnnotation']);
 Route::post('/annotations/{id}/delete', [ManagerController::class, 'deleteAnnotation'])->where('id', '[0-9]+');
 Route::post('/goals', [ManagerController::class, 'storeGoal']);
 Route::post('/goals/{id}/delete', [ManagerController::class, 'deleteGoal'])->where('id', '[0-9]+');
+Route::post('/partitions', [ManagerController::class, 'partition']);
 Route::post('/security/action', [ManagerController::class, 'securityAction']);

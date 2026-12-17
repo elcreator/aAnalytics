@@ -9,6 +9,7 @@ use Elcreator\aAnalytics\Reports\Chart;
 use Elcreator\aAnalytics\Reports\Overview;
 use Elcreator\aAnalytics\Reports\Period;
 use Elcreator\aAnalytics\Reports\Query;
+use Elcreator\aAnalytics\Retention\PartitionJob;
 use Elcreator\aAnalytics\Rollup\Day;
 use Elcreator\aAnalytics\Support\Manager;
 use Illuminate\Database\Capsule\Manager as Capsule;
@@ -396,4 +397,73 @@ it('listens to OnManagerWelcomeHome only in a manager request', function () {
 
     expect($onFront)->toBeFalse()
         ->and($events->hasListeners('evolution.OnManagerWelcomeHome'))->toBeTrue();
+});
+
+// --- Partitions button ----------------------------------------------------------------------
+
+it('queues the partition job from the doctor and goes back to it', function () {
+    aanalyticsCreateSystemTasksTable();
+    Elcreator\aAnalytics\Queue\Jobs::register(PartitionJob::NAME, PartitionJob::class);
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_manage'];
+
+    $response = (new ManagerController())->partition(aanalyticsManagerRequest('POST', '/partitions', ['_token' => 'tok-123', 'tab' => 'doctor']));
+    $task = Capsule::table('system_cli_tasks')->first();
+
+    expect($response->getStatusCode())->toBe(303)
+        ->and($response->headers->get('Location'))->toBe('/manager/modules/' . md5('aAnalytics') . '/?tab=doctor&notice=partitions_queued')
+        ->and(json_decode($task->payload_json, true)['job'])->toBe('partitions');
+});
+
+it('points to the shell when no queue can take the partition job', function () {
+    Elcreator\aAnalytics\Queue\Jobs::register(PartitionJob::NAME, PartitionJob::class);
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_manage'];
+
+    $response = (new ManagerController())->partition(aanalyticsManagerRequest('POST', '/partitions', ['tab' => 'doctor'], ['X-CSRF-TOKEN' => 'tok-123', 'Accept' => 'application/json']));
+
+    expect($response->getStatusCode())->toBe(503)
+        ->and($response->getData(true)['message'])->toContain('aa:partitions --init');
+});
+
+it('partitions only for a manager with a valid token', function () {
+    aanalyticsCreateSystemTasksTable();
+    AanalyticsTestCore::$permissions = ['aanalytics'];
+    $viewer = (new ManagerController())->partition(aanalyticsManagerRequest('POST', '/partitions', ['_token' => 'tok-123']));
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_manage'];
+    $forged = (new ManagerController())->partition(aanalyticsManagerRequest('POST', '/partitions'));
+
+    expect($viewer->getStatusCode())->toBe(403)
+        ->and($forged->getStatusCode())->toBe(419)
+        ->and(Capsule::table('system_cli_tasks')->count())->toBe(0);
+});
+
+it('shows the partition button only on the warning and while the worker runs', function () {
+    $render = static fn (string $status, string $queue = 'ok'): string => Illuminate\Container\Container::getInstance()->make('view')->make('aAnalytics::page', [
+        't' => static fn (string $key, array $replace = []): string => Elcreator\aAnalytics\Support\Lang::get($key, $replace),
+        'baseUrl' => '/m', 'csrfToken' => 'tok-123', 'o' => null, 'sites' => [], 'canManage' => true, 'tab' => 'doctor', 'notice' => null, 'evoTheme' => null,
+        'checks' => [['id' => 'partitions', 'status' => $status, 'message' => 'x'], ['id' => 'queue', 'status' => $queue, 'message' => 'y']],
+    ])->render();
+
+    expect($render('warn'))->toContain('action="/m/partitions"')->toContain('value="tok-123"')
+        ->and($render('warn', 'warn'))->not->toContain('/partitions"')->toContain('once the task worker runs')
+        ->and($render('ok'))->not->toContain('/partitions"');
+});
+
+it('does nothing in the partition job on a database without partitions', function () {
+    expect((new PartitionJob())->handle([], static function (): void {
+    }))->toHaveKey('message')->not->toHaveKey('result');
+});
+
+// --- Security modes -------------------------------------------------------------------------
+
+it('explains every security mode and marks the current one', function () {
+    AanalyticsTestCore::$permissions = ['aanalytics', 'aanalytics_security'];
+
+    $html = (string) (new ManagerController())->index(aanalyticsManagerRequest('GET', '/', ['tab' => 'security']))->getContent();
+
+    expect($html)->toContain('popovertarget="aa-modes"')->toContain('id="aa-modes"')
+        ->toContain('\'observe\'</code> <span class="aa-status ok">')
+        ->toContain('\'suggest\'</code></dt>')->toContain('\'auto\'</code></dt>')
+        ->toContain('core/custom/config/cms/settings/aAnalytics.php')
+        ->toContain('\'mode\' =&gt; \'suggest\'')
+        ->not->toContain('security_mode');
 });
