@@ -125,6 +125,7 @@ it('names every tool once, marks only the action as a write and asks the right p
             ->and(Operations::TOOLS)->toHaveKey($name)
             ->and($class::permission())->toBe(Operations::permission($name))
             ->and($reflection->implementsInterface('EvolutionCMS\\eMCP\\Contracts\\WritesSite'))->toBe($name === 'security.action')
+            ->and(count($reflection->getAttributes('Laravel\\Mcp\\Server\\Tools\\Annotations\\IsReadOnly')))->toBe($name === 'security.action' ? 0 : 1)
             ->and($reflection->implementsInterface('EvolutionCMS\\eMCP\\Contracts\\DestructiveSite'))->toBeFalse();
         $names[] = $name;
     }

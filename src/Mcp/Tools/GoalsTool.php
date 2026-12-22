@@ -6,8 +6,10 @@ use Elcreator\aAnalytics\Mcp\AnalyticsTool;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('analytics.goals')]
+#[IsReadOnly]
 #[Description('Read-only. Every configured goal with conversions, visitors, value and conversion rate for a day range, plus the configured funnels with their step counts.')]
 final class GoalsTool extends AnalyticsTool
 {

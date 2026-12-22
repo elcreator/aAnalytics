@@ -6,8 +6,10 @@ use Elcreator\aAnalytics\Mcp\AnalyticsTool;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('security.threats')]
+#[IsReadOnly]
 #[Description('Read-only. The application security picture: response mode (observe, suggest, auto), thresholds, counts, the top actors (IPs and subnets with score, state, recommendation) for `filter`, and the newest evidence. Contains raw IP addresses: do not paste them into public places.')]
 final class ThreatsTool extends AnalyticsTool
 {

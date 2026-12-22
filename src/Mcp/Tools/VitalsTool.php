@@ -6,8 +6,10 @@ use Elcreator\aAnalytics\Mcp\AnalyticsTool;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('analytics.vitals')]
+#[IsReadOnly]
 #[Description('Read-only. Core Web Vitals (p75 by nearest rank, from sampled real visits): summary per metric, daily trend, p75 per document/template/device, the worst pages with their LCP element or slowest interaction, and images slowing pages. Pooled figures reach back only as far as raw samples are kept (`clamped` = true when the range was cut).')]
 final class VitalsTool extends AnalyticsTool
 {
