@@ -45,6 +45,10 @@ the Analytics page) or for document edits (use the `evolution-cms-mcp` skill).
   enabled in **Tools → MCP settings** plus `mcp:write`; a block while the security
   mode is `auto` also needs destructive tools and `mcp:destructive`.
 - The scheduler runs `aa:rollup` every 5 minutes; report numbers are that fresh.
+- When only `evo.tools.*` are listed, the connection is compact (`/mcp/compact`): the tools
+  named here are operations. `evo.tools.search` with `{"package": "aanalytics", "detail": "names"}` lists
+  them, with `{"names": ["<operation>"]}` it gives the schema; call each through the `gateway` it
+  names, with the arguments shown here.
 
 ## Instructions
 
