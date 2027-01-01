@@ -1,9 +1,11 @@
 <?php
 
 use Carbon\Carbon;
+use Elcreator\aAnalytics\Collect\RateLimiter;
 use Elcreator\aAnalytics\Doctor\Doctor;
 use Elcreator\aAnalytics\Doctor\Probe;
 use Elcreator\aAnalytics\Http\CollectController;
+use Elcreator\aAnalytics\Security\RateCounter;
 use Elcreator\aAnalytics\Support\Salt;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -288,4 +290,209 @@ it('fails aa:doctor only on a failed check', function () {
         ->and($output)->toContain('[FAIL] salt')
         ->and($output)->toContain('collector')
         ->and(Doctor::worst([['status' => 'ok'], ['status' => 'warn'], ['status' => 'info']]))->toBe('warn');
+});
+
+/** A bound cache like Illuminate's CacheManager, which forwards get and put through `__call`. */
+function aanalyticsCacheStore(string $driver, bool $down = false): object
+{
+    return new class($driver, $down) {
+        public function __construct(private string $driver, private bool $down)
+        {
+        }
+
+        public function getDefaultDriver(): string
+        {
+            return $this->driver;
+        }
+
+        /** @var array<string, mixed> */
+        public array $items = [];
+
+        /** Every call in order, with the lock's own. */
+        public array $calls = [];
+
+        /** Memcached does not throw when it is down. */
+        public bool $silent = false;
+
+        public function __call(string $method, array $arguments): mixed
+        {
+            if ($this->silent) {
+                $this->calls[] = $method;
+
+                return match ($method) {
+                    'put' => false,
+                    'lock' => new class($this) {
+                        public function __construct(private object $cache)
+                        {
+                        }
+
+                        public function get(): bool
+                        {
+                            $this->cache->calls[] = 'locked?';
+
+                            return false;
+                        }
+                    },
+                    default => null,
+                };
+            }
+
+            if ($this->down) {
+                throw new RuntimeException('down');
+            }
+
+            $this->calls[] = $method;
+
+            if ($method === 'lock') {
+                return new class($this) {
+                    public function __construct(private object $cache)
+                    {
+                    }
+
+                    public function get(): bool
+                    {
+                        // Another worker holds it at first.
+                        return count(array_keys($this->cache->calls, 'locked?', true)) > 0 && ($this->cache->calls[] = 'locked') || ($this->cache->calls[] = 'locked?') === '';
+                    }
+
+                    public function release(): bool
+                    {
+                        $this->cache->calls[] = 'released';
+
+                        return true;
+                    }
+                };
+            }
+
+            if ($method === 'put') {
+                $this->items[$arguments[0]] = $arguments[1];
+
+                return true;
+            }
+
+            return $this->items[$arguments[0]] ?? null;
+        }
+    };
+}
+
+it('keeps the request counts in a cache that forwards its calls, as the CMS one does', function () {
+    if (RateLimiter::apcu()) {
+        $this->markTestSkipped('APCu takes the counts before any cache.');
+    }
+
+    $cache = aanalyticsCacheStore('redis');
+    $this->app->instance('cache', $cache);
+
+    RateCounter::hit('192.0.2.1', '/a', '', 1000);
+    RateCounter::reset();
+
+    expect(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2)
+        ->and(array_filter(array_keys($cache->items), static fn (string $key) => !str_starts_with($key, 'aa:rc:probe:')))->toHaveCount(1);
+});
+
+it('counts in a shared cache under a lock, waiting for the worker that holds it', function () {
+    if (RateLimiter::apcu()) {
+        $this->markTestSkipped('APCu takes the counts before any cache.');
+    }
+
+    $cache = aanalyticsCacheStore('redis');
+    $this->app->instance('cache', $cache);
+    RateCounter::hit('192.0.2.1', '/a', '', 1000);
+
+    expect($cache->calls)->toBe(['lock', 'locked?', 'put', 'get', 'locked', 'get', 'put', 'released']);
+});
+
+it('keeps counting in the worker and warns when Memcached is down without an error', function () {
+    if (RateLimiter::apcu()) {
+        $this->markTestSkipped('APCu takes the counts before any cache.');
+    }
+
+    $cache = aanalyticsCacheStore('memcached');
+    $cache->silent = true;
+    $this->app->instance('cache', $cache);
+    RateCounter::hit('192.0.2.1', '/a', '', 1000);
+
+    // One try for the lock, no waiting.
+    expect(array_count_values($cache->calls)['locked?'])->toBe(1)
+        ->and(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2);
+
+    Doctor::$apcu = false;
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe('warn');
+});
+
+it('warns when the beacon rate limit is on and APCu is not', function () {
+    Doctor::$apcu = false;
+
+    expect(aanalyticsDoctor()['rate_limit'])->status->toBe('warn')->message->toContain('120')->toContain('apc.enabled');
+
+    Doctor::$apcu = true;
+
+    expect(aanalyticsDoctor()['rate_limit']['status'])->toBe('ok');
+});
+
+it('does not warn about a rate limit of 0', function () {
+    Doctor::$apcu = false;
+    $this->app['config']->set('cms.settings.aAnalytics.collector.rate_limit', 0);
+
+    expect(aanalyticsDoctor()['rate_limit']['status'])->toBe('ok')
+        ->and(aanalyticsDoctor(null, true)['rate_limit']['status'])->toBe('ok');
+});
+
+it('does not judge APCu from the console', function (bool $apcu) {
+    Doctor::$apcu = $apcu;
+    $checks = aanalyticsDoctor(null, true);
+
+    expect($checks['rate_limit'])->status->toBe('info')->message->toContain('console')
+        ->and($checks['rate_counter'])->status->toBe('info')->message->toContain('console');
+})->with([true, false]);
+
+it('warns when the request counter has neither APCu nor a shared cache', function (?string $driver, bool $down, string $status) {
+    Doctor::$apcu = false;
+
+    if ($driver !== null) {
+        $this->app->instance('cache', aanalyticsCacheStore($driver, $down));
+    }
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe($status);
+})->with([
+    'no cache' => [null, false, 'warn'],
+    'file' => ['file', false, 'warn'],
+    'database' => ['database', false, 'warn'],
+    'apc is APCu itself' => ['apc', false, 'warn'],
+    'redis down' => ['redis', true, 'warn'],
+    'redis' => ['redis', false, 'ok'],
+    'memcached' => ['memcached', false, 'ok'],
+]);
+
+it('counts APCu and a shared cache for the request counter', function () {
+    Doctor::$apcu = true;
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe('ok');
+
+    Doctor::$apcu = false;
+    $this->app->instance('cache', aanalyticsCacheStore('redis'));
+
+    expect(aanalyticsDoctor(null, true)['rate_counter']['status'])->toBe('ok');
+});
+
+it('does not warn about a request counter that is off', function (string $key, mixed $value) {
+    Doctor::$apcu = false;
+    $this->app['config']->set('cms.settings.aAnalytics.security.' . $key, $value);
+
+    expect(aanalyticsDoctor()['rate_counter'])->status->toBe('ok')->message->toContain('off');
+})->with([
+    'sensors off' => ['sensors', false],
+    'all thresholds 0' => ['rate', ['hits' => 0, 'paths' => 0, 'sequential' => 0]],
+]);
+
+it('does not warn about a request counter that gets no server hits', function () {
+    Doctor::$apcu = false;
+    $this->app['config']->set('cms.settings.aAnalytics.server_hits.enable', false);
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe('warn');
+
+    $this->app['config']->set('cms.settings.aAnalytics.not_found', false);
+
+    expect(aanalyticsDoctor()['rate_counter'])->status->toBe('ok')->message->toContain('off');
 });

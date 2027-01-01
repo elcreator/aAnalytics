@@ -17,7 +17,7 @@ Defaults live in `config/aAnalytics.php`. Override any key in `core/custom/confi
 | `server_hits.enable`, `server_hits.sample` | `true`, `1.0` | record a server-side hit per page request (no-JS clients, bots), and the share recorded on busy sites |
 | `not_found` | `true` | record real 404s (checked at the end of the request, so redirects by other packages are not counted) |
 | `collector.max_bytes`, `collector.max_items` | `8192`, `20` | largest beacon body accepted, and the most items in one beacon |
-| `collector.rate_limit` | `120` | beacons per minute per client IP (APCu when enabled, else per-process memory); `0` turns it off |
+| `collector.rate_limit` | `120` | beacons per minute per client IP (APCu when enabled, else per-process memory, which under PHP-FPM hardly limits anything: the [Doctor tab](manager.md) warns); `0` turns it off |
 | `collector.hosts` | `[]` | extra hosts whose pages may send beacons (the request's own host and `site_url` always may) |
 | `collector.require_origin` | `true` | refuse a beacon with neither `Origin` nor `Referer` |
 | `geoip.database` | `''` | without aCloudflare: path to a MaxMind GeoLite2/GeoIP2 Country database (needs `geoip2/geoip2`) |

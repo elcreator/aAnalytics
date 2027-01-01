@@ -69,6 +69,7 @@ function aanalyticsBoot(bool $migrate = true): AanalyticsTestContainer
     Elcreator\aAnalytics\Collect\Buffer::reset();
     Elcreator\aAnalytics\Collect\RateLimiter::reset();
     Elcreator\aAnalytics\Security\RateCounter::reset();
+    Elcreator\aAnalytics\Doctor\Doctor::$apcu = null;
     Elcreator\aAnalytics\Security\Patterns::reset();
     Elcreator\aAnalytics\Security\FormGuard::$clock = null;
     Elcreator\aAnalytics\Security\Guard::$terminate = null;
