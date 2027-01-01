@@ -308,10 +308,43 @@ function aanalyticsCacheStore(string $driver, bool $down = false): object
         /** @var array<string, mixed> */
         public array $items = [];
 
+        /** Every call in order, with the lock's own. */
+        public array $calls = [];
+
+        /** Memcached does not throw when it is down. */
+        public bool $silent = false;
+
         public function __call(string $method, array $arguments): mixed
         {
+            if ($this->silent) {
+                return $method === 'put' ? false : null;
+            }
+
             if ($this->down) {
                 throw new RuntimeException('down');
+            }
+
+            $this->calls[] = $method;
+
+            if ($method === 'lock') {
+                return new class($this) {
+                    public function __construct(private object $cache)
+                    {
+                    }
+
+                    public function get(): bool
+                    {
+                        // Another worker holds it at first.
+                        return count(array_keys($this->cache->calls, 'locked?', true)) > 0 && ($this->cache->calls[] = 'locked') || ($this->cache->calls[] = 'locked?') === '';
+                    }
+
+                    public function release(): bool
+                    {
+                        $this->cache->calls[] = 'released';
+
+                        return true;
+                    }
+                };
             }
 
             if ($method === 'put') {
@@ -338,6 +371,35 @@ it('keeps the request counts in a cache that forwards its calls, as the CMS one 
 
     expect(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2)
         ->and($cache->items)->toHaveCount(1);
+});
+
+it('counts in a shared cache under a lock, waiting for the worker that holds it', function () {
+    if (RateLimiter::apcu()) {
+        $this->markTestSkipped('APCu takes the counts before any cache.');
+    }
+
+    $cache = aanalyticsCacheStore('redis');
+    $this->app->instance('cache', $cache);
+    RateCounter::hit('192.0.2.1', '/a', '', 1000);
+
+    expect($cache->calls)->toBe(['lock', 'locked?', 'locked', 'get', 'put', 'released']);
+});
+
+it('keeps counting in the worker and warns when Memcached is down without an error', function () {
+    if (RateLimiter::apcu()) {
+        $this->markTestSkipped('APCu takes the counts before any cache.');
+    }
+
+    $cache = aanalyticsCacheStore('memcached');
+    $cache->silent = true;
+    $this->app->instance('cache', $cache);
+    RateCounter::hit('192.0.2.1', '/a', '', 1000);
+
+    expect(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2);
+
+    Doctor::$apcu = false;
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe('warn');
 });
 
 it('warns when the beacon rate limit is on and APCu is not', function () {

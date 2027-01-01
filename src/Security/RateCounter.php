@@ -11,7 +11,8 @@ use Elcreator\aAnalytics\Support\Redactor;
  * its store expires keys (redis, memcached), else in this process's memory (one PHP-FPM worker
  * only sees its own requests: install APCu or Redis for a useful count). Runs in the deferred
  * flush, never before the response. Keys are hashed, so no IP sits in shared memory in clear
- * text. Read-modify-write without a lock: a lost update only makes the counts a little low.
+ * text. Read-modify-write: in APCu without a lock, where a lost update only makes the counts a
+ * little low; in a cache, slower to answer, under a short lock.
  */
 final class RateCounter
 {
@@ -47,6 +48,22 @@ final class RateCounter
         $now ??= time();
         $window = intdiv($now, self::WINDOW);
         $key = 'aa:rc:' . $window . ':' . substr(hash('sha256', $ip), 0, 24);
+        $lock = self::lock($key);
+
+        try {
+            return self::count($key, $path, $query);
+        } finally {
+            try {
+                $lock?->release();
+            } catch (\Throwable) {
+                // It expires by itself.
+            }
+        }
+    }
+
+    /** @return array{flags: list<string>, hits: int, paths: int, sequence: int, family: string} */
+    private static function count(string $key, string $path, string $query): array
+    {
         $state = self::load($key) ?? ['n' => 0, 'p' => [], 'q' => [], 'f' => []];
 
         $state['n']++;
@@ -103,7 +120,8 @@ final class RateCounter
 
     /**
      * True when the bound cache can hold the counts for all workers where APCu is off: an
-     * expiring store that answers. Reads only.
+     * expiring store that keeps what is written. Memcached does not throw when it is down, so a
+     * key that lives for some seconds is written and read back.
      */
     public static function sharedCache(): bool
     {
@@ -115,9 +133,9 @@ final class RateCounter
         }
 
         try {
-            $cache->get('aa:rc:doctor');
+            $value = bin2hex(random_bytes(4));
 
-            return true;
+            return $cache->put('aa:rc:doctor:' . $value, $value, 10) !== false && $cache->get('aa:rc:doctor:' . $value) === $value;
         } catch (\Throwable) {
             return false;
         }
@@ -166,7 +184,9 @@ final class RateCounter
             try {
                 $value = $cache->get($key);
 
-                return is_array($value) ? $value : null;
+                if (is_array($value)) {
+                    return $value;
+                }
             } catch (\Throwable) {
                 // Fall back to memory.
             }
@@ -187,9 +207,10 @@ final class RateCounter
 
         if ($cache !== null) {
             try {
-                $cache->put($key, $state, self::WINDOW * 2);
-
-                return;
+                // Memcached answers false when it is down.
+                if ($cache->put($key, $state, self::WINDOW * 2) !== false) {
+                    return;
+                }
             } catch (\Throwable) {
                 // Fall back to memory.
             }
@@ -200,6 +221,28 @@ final class RateCounter
         }
 
         self::$memory[$key] = $state;
+    }
+
+    /** Waits at most half a second; then, or where the cache has no locks, the request is counted without one. */
+    private static function lock(string $key): ?object
+    {
+        $cache = self::apcu() ? null : self::cache();
+
+        try {
+            $lock = $cache?->lock($key . ':lock', 5);
+
+            for ($try = 0; is_object($lock) && $try < 50; $try++) {
+                if ($lock->get()) {
+                    return $lock;
+                }
+
+                usleep(10_000);
+            }
+        } catch (\Throwable) {
+            // No lock.
+        }
+
+        return null;
     }
 
     private static function apcu(): bool
