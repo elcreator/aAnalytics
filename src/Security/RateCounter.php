@@ -133,12 +133,17 @@ final class RateCounter
         }
 
         try {
-            $value = bin2hex(random_bytes(4));
-
-            return $cache->put('aa:rc:doctor:' . $value, $value, 10) !== false && $cache->get('aa:rc:doctor:' . $value) === $value;
+            return self::answers($cache);
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    private static function answers(object $cache): bool
+    {
+        $value = bin2hex(random_bytes(4));
+
+        return $cache->put('aa:rc:probe:' . $value, $value, 10) !== false && $cache->get('aa:rc:probe:' . $value) === $value;
     }
 
     /**
@@ -234,6 +239,11 @@ final class RateCounter
             for ($try = 0; is_object($lock) && $try < 50; $try++) {
                 if ($lock->get()) {
                     return $lock;
+                }
+
+                // Memcached also answers false when it is down: then there is nothing to wait for.
+                if ($try === 0 && !self::answers($cache)) {
+                    return null;
                 }
 
                 usleep(10_000);

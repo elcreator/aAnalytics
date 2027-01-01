@@ -317,7 +317,24 @@ function aanalyticsCacheStore(string $driver, bool $down = false): object
         public function __call(string $method, array $arguments): mixed
         {
             if ($this->silent) {
-                return $method === 'put' ? false : null;
+                $this->calls[] = $method;
+
+                return match ($method) {
+                    'put' => false,
+                    'lock' => new class($this) {
+                        public function __construct(private object $cache)
+                        {
+                        }
+
+                        public function get(): bool
+                        {
+                            $this->cache->calls[] = 'locked?';
+
+                            return false;
+                        }
+                    },
+                    default => null,
+                };
             }
 
             if ($this->down) {
@@ -370,7 +387,7 @@ it('keeps the request counts in a cache that forwards its calls, as the CMS one 
     RateCounter::reset();
 
     expect(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2)
-        ->and($cache->items)->toHaveCount(1);
+        ->and(array_filter(array_keys($cache->items), static fn (string $key) => !str_starts_with($key, 'aa:rc:probe:')))->toHaveCount(1);
 });
 
 it('counts in a shared cache under a lock, waiting for the worker that holds it', function () {
@@ -382,7 +399,7 @@ it('counts in a shared cache under a lock, waiting for the worker that holds it'
     $this->app->instance('cache', $cache);
     RateCounter::hit('192.0.2.1', '/a', '', 1000);
 
-    expect($cache->calls)->toBe(['lock', 'locked?', 'locked', 'get', 'put', 'released']);
+    expect($cache->calls)->toBe(['lock', 'locked?', 'put', 'get', 'locked', 'get', 'put', 'released']);
 });
 
 it('keeps counting in the worker and warns when Memcached is down without an error', function () {
@@ -395,7 +412,9 @@ it('keeps counting in the worker and warns when Memcached is down without an err
     $this->app->instance('cache', $cache);
     RateCounter::hit('192.0.2.1', '/a', '', 1000);
 
-    expect(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2);
+    // One try for the lock, no waiting.
+    expect(array_count_values($cache->calls)['locked?'])->toBe(1)
+        ->and(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2);
 
     Doctor::$apcu = false;
 
