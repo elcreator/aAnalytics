@@ -370,7 +370,9 @@ final class Doctor
     /** The request-rate sensor's counter; a shared cache is configuration, so the console sees it too. */
     private static function rateCounter(bool $cli): array
     {
-        if (!Config::securitySensors() || Config::securityRate('hits') + Config::securityRate('paths') + Config::securityRate('sequential') === 0) {
+        // The sensor sees server hits only.
+        if (!Config::securitySensors() || (!Config::serverHitsEnabled() && !Config::notFoundEnabled())
+            || Config::securityRate('hits') + Config::securityRate('paths') + Config::securityRate('sequential') === 0) {
             return [self::OK, Lang::get('doctor_rate_counter_off')];
         }
 

@@ -1,9 +1,11 @@
 <?php
 
 use Carbon\Carbon;
+use Elcreator\aAnalytics\Collect\RateLimiter;
 use Elcreator\aAnalytics\Doctor\Doctor;
 use Elcreator\aAnalytics\Doctor\Probe;
 use Elcreator\aAnalytics\Http\CollectController;
+use Elcreator\aAnalytics\Security\RateCounter;
 use Elcreator\aAnalytics\Support\Salt;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -290,7 +292,7 @@ it('fails aa:doctor only on a failed check', function () {
         ->and(Doctor::worst([['status' => 'ok'], ['status' => 'warn'], ['status' => 'info']]))->toBe('warn');
 });
 
-/** A bound cache as the CMS offers it, with the given default store. */
+/** A bound cache like Illuminate's CacheManager, which forwards get and put through `__call`. */
 function aanalyticsCacheStore(string $driver, bool $down = false): object
 {
     return new class($driver, $down) {
@@ -303,16 +305,40 @@ function aanalyticsCacheStore(string $driver, bool $down = false): object
             return $this->driver;
         }
 
-        public function get(string $key): mixed
-        {
-            return $this->down ? throw new RuntimeException('down') : null;
-        }
+        /** @var array<string, mixed> */
+        public array $items = [];
 
-        public function put(string $key, mixed $value, int $ttl): void
+        public function __call(string $method, array $arguments): mixed
         {
+            if ($this->down) {
+                throw new RuntimeException('down');
+            }
+
+            if ($method === 'put') {
+                $this->items[$arguments[0]] = $arguments[1];
+
+                return true;
+            }
+
+            return $this->items[$arguments[0]] ?? null;
         }
     };
 }
+
+it('keeps the request counts in a cache that forwards its calls, as the CMS one does', function () {
+    if (RateLimiter::apcu()) {
+        $this->markTestSkipped('APCu takes the counts before any cache.');
+    }
+
+    $cache = aanalyticsCacheStore('redis');
+    $this->app->instance('cache', $cache);
+
+    RateCounter::hit('192.0.2.1', '/a', '', 1000);
+    RateCounter::reset();
+
+    expect(RateCounter::hit('192.0.2.1', '/b', '', 1000)['hits'])->toBe(2)
+        ->and($cache->items)->toHaveCount(1);
+});
 
 it('warns when the beacon rate limit is on and APCu is not', function () {
     Doctor::$apcu = false;
@@ -378,3 +404,14 @@ it('does not warn about a request counter that is off', function (string $key, m
     'sensors off' => ['sensors', false],
     'all thresholds 0' => ['rate', ['hits' => 0, 'paths' => 0, 'sequential' => 0]],
 ]);
+
+it('does not warn about a request counter that gets no server hits', function () {
+    Doctor::$apcu = false;
+    $this->app['config']->set('cms.settings.aAnalytics.server_hits.enable', false);
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe('warn');
+
+    $this->app['config']->set('cms.settings.aAnalytics.not_found', false);
+
+    expect(aanalyticsDoctor()['rate_counter'])->status->toBe('ok')->message->toContain('off');
+});

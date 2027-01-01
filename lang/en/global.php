@@ -220,7 +220,7 @@ return [
     'doctor_rate_limit_ok' => 'APCu is on: the limit of :limit beacons per minute per IP is shared by the PHP workers.',
     'doctor_rate_limit_no_apcu' => 'APCu is off in the web server\'s PHP, so each worker counts on its own and the limit of :limit beacons per minute per IP hardly limits anything. Install the APCu extension (php-apcu or pecl install apcu), set apc.enabled=1 and restart PHP-FPM or the web server. apc.enable_cli does not matter here.',
     'doctor_rate_limit_cli' => 'Cannot be told from the console: APCu there says nothing about the web server\'s PHP. Open the Doctor tab in the manager.',
-    'doctor_rate_counter_off' => 'The request rate checks are off (security.sensors or security.rate).',
+    'doctor_rate_counter_off' => 'The request rate checks are off (security.sensors, security.rate, or server_hits with not_found).',
     'doctor_rate_counter_ok' => 'The request rate checks count for all PHP workers (APCu, or a Redis or Memcached cache).',
     'doctor_rate_counter_memory' => 'Neither APCu nor a Redis or Memcached cache is available to the web server\'s PHP, so each worker counts only its own requests and the request rate checks miss most bursts. Switch APCu on (apc.enabled=1, then restart PHP) or make Redis or Memcached the default cache store. The file and database stores do not count.',
     'doctor_rate_counter_cli' => 'No Redis or Memcached cache answers, and whether the web server\'s PHP has APCu cannot be told from the console. Open the Doctor tab in the manager.',

@@ -222,7 +222,8 @@ final class RateCounter
                     return null;
                 }
 
-                return method_exists($cache, 'get') && method_exists($cache, 'put') ? $cache : null;
+                // is_callable: CacheManager forwards get and put through __call.
+                return is_callable([$cache, 'get']) && is_callable([$cache, 'put']) ? $cache : null;
             }
         } catch (\Throwable) {
             // No cache.
