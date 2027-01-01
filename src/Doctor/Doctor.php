@@ -3,9 +3,12 @@
 namespace Elcreator\aAnalytics\Doctor;
 
 use Carbon\Carbon;
+use Elcreator\aAnalytics\Collect\RateLimiter;
 use Elcreator\aAnalytics\Queue\Dispatcher;
 use Elcreator\aAnalytics\Retention\Partitions;
 use Elcreator\aAnalytics\Rollup\Day;
+use Elcreator\aAnalytics\Security\RateCounter;
+use Elcreator\aAnalytics\Support\Config;
 use Elcreator\aAnalytics\Support\Ip;
 use Elcreator\aAnalytics\Support\Lang;
 use Elcreator\aAnalytics\Support\Salt;
@@ -18,7 +21,8 @@ use Illuminate\Support\Facades\Schema;
  * `{id, status, message}` with status ok | info | warn | fail; nothing here writes (the salt
  * check reads `aa_salts` directly, because {@see Salt::current()} would create the row).
  * Checks that only make sense in one place say so instead of guessing: the client IP needs a
- * browser request, the CLI site URL needs the CLI.
+ * browser request, the CLI site URL needs the CLI, and APCu is the web server's PHP's, so the
+ * rate limit checks cannot be told from the console.
  */
 final class Doctor
 {
@@ -40,6 +44,9 @@ final class Doctor
         'aa_hits', 'aa_events', 'aa_vitals', 'aa_signals',
         'aa_actors', 'aa_actor_evidence', 'aa_annotations', 'aa_salts', 'aa_sessions_live', 'aa_identities', 'aa_rollup_state', 'aa_beacons', 'aa_goals',
     ];
+
+    /** Test seam: stands in for {@see RateLimiter::apcu()}. */
+    public static ?bool $apcu = null;
 
     /**
      * @param Request|null $request the manager's own request (page), null in the CLI
@@ -63,6 +70,8 @@ final class Doctor
             'client_ip' => fn () => self::clientIp($request, $cli),
             'site_url' => fn () => self::siteUrl($cli),
             'track_visitors' => fn () => self::trackVisitors(),
+            'rate_limit' => fn () => self::rateLimit($cli),
+            'rate_counter' => fn () => self::rateCounter($cli),
         ] as $id => $check) {
             try {
                 [$status, $message] = $check();
@@ -339,6 +348,48 @@ final class Doctor
         return in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)
             ? [self::WARN, Lang::get('doctor_site_url_localhost', ['url' => $url])]
             : [self::OK, Lang::get('doctor_site_url_ok', ['url' => $url])];
+    }
+
+    private static function rateLimit(bool $cli): array
+    {
+        $limit = Config::collectorRateLimit();
+
+        if ($limit <= 0) {
+            return [self::OK, Lang::get('doctor_rate_limit_off')];
+        }
+
+        if ($cli) {
+            return [self::INFO, Lang::get('doctor_rate_limit_cli')];
+        }
+
+        return self::apcu()
+            ? [self::OK, Lang::get('doctor_rate_limit_ok', ['limit' => $limit])]
+            : [self::WARN, Lang::get('doctor_rate_limit_no_apcu', ['limit' => $limit])];
+    }
+
+    /** The request-rate sensor's counter; a shared cache is configuration, so the console sees it too. */
+    private static function rateCounter(bool $cli): array
+    {
+        if (!Config::securitySensors() || Config::securityRate('hits') + Config::securityRate('paths') + Config::securityRate('sequential') === 0) {
+            return [self::OK, Lang::get('doctor_rate_counter_off')];
+        }
+
+        if (RateCounter::sharedCache()) {
+            return [self::OK, Lang::get('doctor_rate_counter_ok')];
+        }
+
+        if ($cli) {
+            return [self::INFO, Lang::get('doctor_rate_counter_cli')];
+        }
+
+        return self::apcu()
+            ? [self::OK, Lang::get('doctor_rate_counter_ok')]
+            : [self::WARN, Lang::get('doctor_rate_counter_memory')];
+    }
+
+    private static function apcu(): bool
+    {
+        return self::$apcu ?? RateLimiter::apcu();
     }
 
     /** aAnalytics uses neither the core's `track_visitors` nor `OnLogPageHit`: report who does. */

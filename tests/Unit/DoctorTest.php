@@ -289,3 +289,92 @@ it('fails aa:doctor only on a failed check', function () {
         ->and($output)->toContain('collector')
         ->and(Doctor::worst([['status' => 'ok'], ['status' => 'warn'], ['status' => 'info']]))->toBe('warn');
 });
+
+/** A bound cache as the CMS offers it, with the given default store. */
+function aanalyticsCacheStore(string $driver, bool $down = false): object
+{
+    return new class($driver, $down) {
+        public function __construct(private string $driver, private bool $down)
+        {
+        }
+
+        public function getDefaultDriver(): string
+        {
+            return $this->driver;
+        }
+
+        public function get(string $key): mixed
+        {
+            return $this->down ? throw new RuntimeException('down') : null;
+        }
+
+        public function put(string $key, mixed $value, int $ttl): void
+        {
+        }
+    };
+}
+
+it('warns when the beacon rate limit is on and APCu is not', function () {
+    Doctor::$apcu = false;
+
+    expect(aanalyticsDoctor()['rate_limit'])->status->toBe('warn')->message->toContain('120')->toContain('apc.enabled');
+
+    Doctor::$apcu = true;
+
+    expect(aanalyticsDoctor()['rate_limit']['status'])->toBe('ok');
+});
+
+it('does not warn about a rate limit of 0', function () {
+    Doctor::$apcu = false;
+    $this->app['config']->set('cms.settings.aAnalytics.collector.rate_limit', 0);
+
+    expect(aanalyticsDoctor()['rate_limit']['status'])->toBe('ok')
+        ->and(aanalyticsDoctor(null, true)['rate_limit']['status'])->toBe('ok');
+});
+
+it('does not judge APCu from the console', function (bool $apcu) {
+    Doctor::$apcu = $apcu;
+    $checks = aanalyticsDoctor(null, true);
+
+    expect($checks['rate_limit'])->status->toBe('info')->message->toContain('console')
+        ->and($checks['rate_counter'])->status->toBe('info')->message->toContain('console');
+})->with([true, false]);
+
+it('warns when the request counter has neither APCu nor a shared cache', function (?string $driver, bool $down, string $status) {
+    Doctor::$apcu = false;
+
+    if ($driver !== null) {
+        $this->app->instance('cache', aanalyticsCacheStore($driver, $down));
+    }
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe($status);
+})->with([
+    'no cache' => [null, false, 'warn'],
+    'file' => ['file', false, 'warn'],
+    'database' => ['database', false, 'warn'],
+    'apc is APCu itself' => ['apc', false, 'warn'],
+    'redis down' => ['redis', true, 'warn'],
+    'redis' => ['redis', false, 'ok'],
+    'memcached' => ['memcached', false, 'ok'],
+]);
+
+it('counts APCu and a shared cache for the request counter', function () {
+    Doctor::$apcu = true;
+
+    expect(aanalyticsDoctor()['rate_counter']['status'])->toBe('ok');
+
+    Doctor::$apcu = false;
+    $this->app->instance('cache', aanalyticsCacheStore('redis'));
+
+    expect(aanalyticsDoctor(null, true)['rate_counter']['status'])->toBe('ok');
+});
+
+it('does not warn about a request counter that is off', function (string $key, mixed $value) {
+    Doctor::$apcu = false;
+    $this->app['config']->set('cms.settings.aAnalytics.security.' . $key, $value);
+
+    expect(aanalyticsDoctor()['rate_counter'])->status->toBe('ok')->message->toContain('off');
+})->with([
+    'sensors off' => ['sensors', false],
+    'all thresholds 0' => ['rate', ['hits' => 0, 'paths' => 0, 'sequential' => 0]],
+]);

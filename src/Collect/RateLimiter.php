@@ -59,7 +59,8 @@ final class RateLimiter
         return $count <= $limit;
     }
 
-    private static function apcu(): bool
+    /** True when this PHP counts in APCu, shared by its workers. */
+    public static function apcu(): bool
     {
         return function_exists('apcu_enabled') && apcu_enabled();
     }

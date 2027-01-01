@@ -351,7 +351,9 @@ Planned directory `Gateway` is created by the card that first puts code in it. D
   probe posts a body that fails the schema (400) with the site's own Origin. `Probe` verifies TLS and repeats a request
   with `verify => false` only on a certificate errno (a server behind Cloudflare sees the origin's own certificate); the
   verdict stays, ok becomes info with a note. A redirected script is a warning, not a failure. The client IP check judges the manager's
-  own request (page only); the `EVO_SITE_URL` check is CLI only (a page always has its host). Scheduler thresholds
+  own request (page only); the `EVO_SITE_URL` check is CLI only (a page always has its host). The `rate_limit`
+  and `rate_counter` checks judge APCu on the page only (`Doctor::$apcu` is the test seam): the console's APCu says
+  nothing about the web server's, so `aa:doctor` answers info; a Redis or Memcached cache counts in both. Scheduler thresholds
   follow the core's `SchedulerHealthService` (90/180 s).
 - **Contract with aCloudflare** (`src/Contract`): `aanalytics.signals` is bound in `register()` (not when disabled);
   its signatures are the contract (a test pins them), and changing one means a `VERSION` bump. Every method swallows

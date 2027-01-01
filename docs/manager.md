@@ -28,6 +28,12 @@ request is seen with its real IP rather than a Cloudflare or proxy address (page
 whether the core's `track_visitors` or `OnLogPageHit` plugins are still on (aAnalytics uses neither). `aa:doctor` exits
 with 1 when a check fails.
 
+Two checks warn when counting is not shared between the PHP workers: the [beacon rate limit](configuration.md) without
+APCu, and the request rate counter of the security sensors without APCu or a Redis or Memcached cache. APCu belongs to
+the web server's PHP, so only the Doctor tab judges it (the page's PHP, normally the pool that serves the collector);
+`aa:doctor` says it cannot be told from the console. To switch APCu on, install the extension (`php-apcu` or
+`pecl install apcu`), set `apc.enabled=1` and restart PHP-FPM or the web server; `apc.enable_cli` does not matter.
+
 A server behind Cloudflare may reach itself directly and be shown the origin's own certificate, which PHP refuses. The
 doctor then repeats the request without verifying the certificate and says so. On MySQL/MariaDB the partitions check has
 a **Partition the tables** button, see [Rollups and retention](rollups-and-retention.md).

@@ -102,6 +102,28 @@ final class RateCounter
     }
 
     /**
+     * True when the bound cache can hold the counts for all workers where APCu is off: an
+     * expiring store that answers. Reads only.
+     */
+    public static function sharedCache(): bool
+    {
+        $cache = self::cache();
+
+        // The `apc` store is APCu itself.
+        if ($cache === null || $cache->getDefaultDriver() === 'apc') {
+            return false;
+        }
+
+        try {
+            $cache->get('aa:rc:doctor');
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Numeric id families of one request: the last numeric path segment (`/item/#`) and every
      * numeric query value (`/list?page`).
      *
